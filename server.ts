@@ -164,6 +164,9 @@ async function generateImageOpenAI(
 ): Promise<string> {
   let openaiRes: Response;
 
+  // Extract WIDTHxHEIGHT from labels like "1:1-1024x1024"
+  const dims = size.includes("-") ? size.split("-").pop() || size : size;
+
   if (images.length === 0) {
     openaiRes = await fetch(`https://api.openai.com/v1/images/generations`, {
       method: "POST",
@@ -172,7 +175,7 @@ async function generateImageOpenAI(
         model,
         prompt,
         n: 1,
-        size,
+        size: dims,
         quality,
       }),
     });
@@ -237,11 +240,14 @@ async function generateImageOpenRouter(
     messages.push({ role: "user", content: prompt });
   }
 
+  // Extract WIDTHxHEIGHT from labels like "1:1-1024x1024"
+  const dims = size.includes("-") ? size.split("-").pop() || size : size;
+
   const body: Record<string, any> = {
     model,
     messages,
     modalities: modalities || ["image", "text"],
-    size,
+    size: dims,
     quality,
   };
 
