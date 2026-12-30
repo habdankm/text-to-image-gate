@@ -128,7 +128,7 @@ function missingKey(provider?: string): string | null {
 
 function getConfig(): ProviderConfig {
   const openaiModels: ImageModelConfig[] = [
-    { id: "gpt-image-2", label: "GPT-5.4 Image 2 (OpenAI)", model: "gpt-image-2", apiType: "openai-images", provider: "openai", sizes: ["1:1-1024x1024", "16:9-1536x1024", "9:16-1024x1536", "1:1-2048x2048", "16:9-2048x1152"], defaultSize: "1:1-1024x1024", qualities: ["low", "medium", "high"], defaultQuality: "low" },
+    { id: "gpt-image-2.6-sunburst", label: "GPT-Image-2.6 Sunburst (OpenAI)", model: "gpt-image-2.6-sunburst", apiType: "openai-images", provider: "openai", sizes: ["1:1-1024x1024", "16:9-1536x1024", "9:16-1024x1536", "1:1-2048x2048", "16:9-2048x1152"], defaultSize: "1:1-1024x1024", qualities: ["low", "medium", "high"], defaultQuality: "low" },
   ];
   const openrouterModels: ImageModelConfig[] = [
     { id: "or-gpt-image-2",   label: "GPT-5.4 Image 2 (OpenRouter)", model: "openai/gpt-5.4-image-2", apiType: "openrouter-chat", provider: "openrouter", modalities: ["image", "text"], sizes: ["1:1-1024x1024", "16:9-1536x1024", "9:16-1024x1536", "1:1-2048x2048", "16:9-2048x1152"], defaultSize: "1:1-1024x1024", qualities: ["low", "medium", "high"], defaultQuality: "low" },
@@ -166,8 +166,8 @@ function getConfig(): ProviderConfig {
     describeModels: [
       { id: qwen4Model, label: "Qwen4 35B (" + qwen4Model + ")", baseUrl: qwen4Base, apiKey: process.env.QWEN4_API_KEY || "", model: qwen4Model, provider: "maswerk" },
       { id: dv, label: "DeepSeek vision (" + dv + ")", baseUrl: deepseekBase, apiKey: deepseekKey, model: dv, provider: "maswerk" },
-      { id: "gpt-4.1-nano", label: "GPT-4.1 nano (OpenAI)", baseUrl: CONNS.openai.baseUrl, apiKey: CONNS.openai.apiKey, model: "gpt-4.1-nano", provider: "openai" },
-      { id: "openai/gpt-4.1-nano", label: "GPT-4.1 nano (OpenRouter)", baseUrl: CONNS.openrouter.baseUrl, apiKey: CONNS.openrouter.apiKey, model: "openai/gpt-4.1-nano", provider: "openrouter" },
+      { id: "gpt-6-luna", label: "GPT-6 Luna (OpenAI)", baseUrl: CONNS.openai.baseUrl, apiKey: CONNS.openai.apiKey, model: "gpt-6-luna", provider: "openai" },
+      { id: "openai/gpt-6-luna", label: "GPT-6 Luna (OpenRouter)", baseUrl: CONNS.openrouter.baseUrl, apiKey: CONNS.openrouter.apiKey, model: "openai/gpt-6-luna", provider: "openrouter" },
     ],
     defaultImageModel: envDefault(PROVIDER, "IMAGE_MODEL"),
     defaultDescribeModel: envDefault(PROVIDER, "DESCRIBE_MODEL"),
@@ -180,7 +180,7 @@ function getConfig(): ProviderConfig {
 const CFG = getConfig();
 
 // Preselected image model: DEFAULT_IMAGE_MODEL (or provider-scoped), else the active provider's first model, else the catalogue's first.
-const PROVIDER_DEFAULT_IMAGE: Record<string, string> = { maswerk: "qwen-image-2.1", openai: "gpt-image-2", openrouter: "or-gpt-image-2" };
+const PROVIDER_DEFAULT_IMAGE: Record<string, string> = { maswerk: "qwen-image-2.1", openai: "gpt-image-2.6-sunburst", openrouter: "or-gpt-image-2" };
 
 function resolveModel(modelId: string | null): ImageModelConfig {
   if (modelId) {

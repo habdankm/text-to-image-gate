@@ -202,9 +202,9 @@ Default describe model: `qwen4-35b-abliterated` (first in the list); `DEFAULT_DE
 
 | id | label | model | sizes / qualities |
 |---|---|---|---|
-| `gpt-image-2` | GPT-5.4 Image 2 | `gpt-image-2` | 1024x1024, 1536x1024, 1024x1536, 2048x2048, 2048x1152; low/medium/high |
+| `gpt-image-2.6-sunburst` | GPT-Image-2.6 Sunburst (OpenAI) | `gpt-image-2.6-sunburst` | 1024x1024, 1536x1024, 1024x1536, 2048x2048, 2048x1152; low/medium/high |
 
-Describe model: `gpt-4.1-nano` (`DEFAULT_DESCRIBE_MODEL`). Endpoint: `https://api.openai.com/v1`.
+Describe model: `gpt-6-luna` (`DEFAULT_DESCRIBE_MODEL`). Endpoint: `https://api.openai.com/v1`.
 
 ### OpenRouter (`AI_PROVIDER=openrouter`)
 
@@ -218,7 +218,7 @@ Describe model: `gpt-4.1-nano` (`DEFAULT_DESCRIBE_MODEL`). Endpoint: `https://ap
 | `riverflow-v2-pro` | Riverflow v2 Pro | `sourceful/riverflow-v2-pro` |
 | `grok-imagine` | Grok Imagine | `x-ai/grok-imagine-image-quality` |
 
-Describe model: `openai/gpt-4.1-nano`. Endpoint: `https://openrouter.ai/api/v1`.
+Describe model: `openai/gpt-6-luna`. Endpoint: `https://openrouter.ai/api/v1`.
 
 Models are loaded dynamically from `/models` (and `/describe-models`, `/defaults`) — no hardcoded options in HTML.
 
