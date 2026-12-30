@@ -1,6 +1,6 @@
 // ===============================================================
 // server.ts — Image Generator with multi-provider & multi-model support
-// Providers: openai (default) | openrouter
+// Providers: openai (default) | openrouter | maswerk
 // ===============================================================
 
 // ----- Configuration -----
@@ -17,6 +17,7 @@ try {
 } catch (_) {}
 
 const IS_OPENROUTER = PROVIDER === "openrouter";
+const IS_MASWERK = PROVIDER === "maswerk";
 
 type ProviderConfig = {
   apiKey: string;
@@ -30,7 +31,7 @@ type ImageModelConfig = {
   id: string;        // model identifier sent from frontend
   label: string;     // display label in combobox
   model: string;     // actual model name for the API
-  apiType: "openai-images" | "openrouter-chat";
+  apiType: "openai-images" | "openrouter-chat" | "maswerk-images";
   modalities?: string[];  // only for openrouter-chat: ["image","text"] or ["image"]
   imageConfig?: Record<string, any>;  // extra body fields for specific models (e.g. riverflow font_inputs)
   sizes?: string[];  // available sizes like "1:1-512x512", "16:9-1792x1024"
@@ -40,6 +41,20 @@ type ImageModelConfig = {
 };
 
 function getConfig(): ProviderConfig {
+  if (IS_MASWERK) {
+    // A model tier of maswerk on this machine (or reached over SSH): it speaks the OpenAI shapes on /v1 and needs no key.
+    return {
+      apiKey: process.env.MASWERK_API_KEY || "",
+      baseUrl: process.env.MASWERK_BASE_URL || "http://127.0.0.1:5054/v1",
+      describeModel: process.env.MASWERK_CHAT_MODEL || "qwen3-8b",
+      title: "Image Generator (maswerk)",
+      availableModels: [
+        { id: "qwen-image-2.1", label: "Qwen Image 2.1 (maswerk)", model: "qwen-image-2.1", apiType: "maswerk-images",
+          sizes: ["1:1-512x512", "1:1-1024x1024", "16:9-1024x576", "9:16-576x1024", "4:3-1024x768", "3:4-768x1024"],
+          defaultSize: "1:1-1024x1024", qualities: ["low"], defaultQuality: "low" },
+      ],
+    };
+  }
   if (IS_OPENROUTER) {
     return {
       apiKey: process.env.OPENROUTER_API_KEY || "",
@@ -81,10 +96,10 @@ function resolveModel(modelId: string | null): ImageModelConfig {
 
 // ----- Helpers -----
 function makeHeaders(extra: Record<string, string> = {}): Record<string, string> {
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${CFG.apiKey}`,
-    ...extra,
-  };
+  const headers: Record<string, string> = { ...extra };
+  if (CFG.apiKey) {
+    headers.Authorization = `Bearer ${CFG.apiKey}`;
+  }
   if (IS_OPENROUTER) {
     headers["HTTP-Referer"] = "http://localhost:3000";
     headers["X-Title"] = CFG.title;
@@ -151,6 +166,9 @@ async function generateImage(
   if (modelConfig.apiType === "openai-images") {
     return generateImageOpenAI(prompt, images, modelConfig.model, size, quality);
   }
+  if (modelConfig.apiType === "maswerk-images") {
+    return generateImageMaswerk(prompt, images, modelConfig.model, size);
+  }
   // openrouter-chat
   return generateImageOpenRouter(prompt, images, modelConfig.model, modelConfig.modalities, modelConfig.imageConfig, size, quality);
 }
@@ -204,6 +222,43 @@ async function generateImageOpenAI(
     throw new Error("No image in API response");
   }
 
+  return `data:image/png;base64,${b64}`;
+}
+
+async function generateImageMaswerk(
+  prompt: string,
+  images: File[],
+  model: string,
+  size: string = "1024x1024"
+): Promise<string> {
+  if (images.length > 0) {
+    throw new Error("maswerk image provider supports text-to-image only: remove reference images");
+  }
+  // Extract WIDTHxHEIGHT from labels like "1:1-1024x1024"
+  const dims = size.includes("-") ? size.split("-").pop() || size : size;
+
+  const res = await fetch(`${CFG.baseUrl}/images/generations`, {
+    method: "POST",
+    headers: makeHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({
+      model,
+      prompt,
+      size: dims,
+      n: 1,
+      response_format: "b64_json",
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "(failed to read)");
+    throw new Error(`API error: ${errBody}`);
+  }
+
+  const data = await res.json() as any;
+  const b64 = data.data?.[0]?.b64_json;
+  if (!b64) {
+    throw new Error("No image in API response");
+  }
   return `data:image/png;base64,${b64}`;
 }
 
@@ -1083,7 +1138,7 @@ const server = Bun.serve({
         return new Response("A single image file is required", { status: 400 });
       }
 
-      if (!CFG.apiKey) {
+      if (!CFG.apiKey && !IS_MASWERK) {
         const keyName = IS_OPENROUTER ? "OPENROUTER_API_KEY" : "OPENAI_API_KEY";
         return new Response(`${keyName} not set`, { status: 500 });
       }
@@ -1108,7 +1163,7 @@ const server = Bun.serve({
       const text = body.text;
       const targetLang = body.language || "English";
 
-      if (!CFG.apiKey) {
+      if (!CFG.apiKey && !IS_MASWERK) {
         const keyName = IS_OPENROUTER ? "OPENROUTER_API_KEY" : "OPENAI_API_KEY";
         return new Response(`${keyName} not set`, { status: 500 });
       }
@@ -1166,7 +1221,7 @@ ${text}`;
         (v) => v instanceof File
       ) as File[];
 
-      if (!CFG.apiKey) {
+      if (!CFG.apiKey && !IS_MASWERK) {
         const keyName = IS_OPENROUTER ? "OPENROUTER_API_KEY" : "OPENAI_API_KEY";
         return new Response(`${keyName} not set`, { status: 500 });
       }

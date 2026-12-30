@@ -33,10 +33,12 @@ bun install
 
 | Variable | Default | Description |
 |---|---|---|
-| `AI_PROVIDER` | `openai` | Provider: `openai` or `openrouter` |
+| `AI_PROVIDER` | `openai` | Provider: `openai`, `openrouter` or `maswerk` |
 | `OPENAI_API_KEY` | — | Required when using OpenAI |
 | `OPENROUTER_API_KEY` | — | Required when using OpenRouter |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | Custom base URL (optional) |
+| `MASWERK_BASE_URL` | `http://127.0.0.1:5054/v1` | maswerk model tier OpenAI-compatible base URL |
+| `MASWERK_CHAT_MODEL` | `qwen3-8b` | Chat model used for describe/translate by the maswerk provider |
 | `PORT` | `3000` | Server port |
 
 ### Start the server

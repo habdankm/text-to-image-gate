@@ -30,6 +30,7 @@ Set `AI_PROVIDER=openrouter` to use OpenRouter. Each provider has its own API ke
 |---|---|---|---|
 | openai | OPENAI_API_KEY | gpt-image-2 (sizes: 1024x1024, 1536x1024, 1024x1536, 2048x2048, 2048x1152; qualities: low/medium/high) | gpt-4.1-nano |
 | openrouter | OPENROUTER_API_KEY | 7 models (GPT-5.4 Image 2, Seedream 4.5, Nano Banana Pro, Recraft v4.1 Pro, Flux 2 Max, Riverflow v2 Pro, Grok Imagine) | openai/gpt-4.1-nano |
+| maswerk | — (none) | qwen-image-2.1 via `POST {MASWERK_BASE_URL}/images/generations` (b64_json PNG; text-to-image only, size a multiple of 32) | MASWERK_CHAT_MODEL (default qwen3-8b) |
 
 All API logic lives in `server.ts` — no separate files or configs needed.
 
