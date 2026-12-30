@@ -346,22 +346,33 @@ async function generateImageMaswerk(
   model: string,
   size: string = "1024x1024"
 ): Promise<string> {
-  if (images.length > 0) {
-    throw new Error("maswerk image provider supports text-to-image only: remove reference images");
-  }
   // Extract WIDTHxHEIGHT from labels like "1:1-1024x1024"
   const dims = size.includes("-") ? size.split("-").pop() || size : size;
 
-  const res = await fetch(`${CFG.baseUrl}/images/generations`, {
+  // Reference images turn the call into an edit (Qwen-Image-2.1 accepts up to 10 references, in order); no references = text-to-image.
+  const payload: Record<string, any> = {
+    model,
+    prompt,
+    size: dims,
+    n: 1,
+    response_format: "b64_json",
+  };
+  let endpoint = "/images/generations";
+  if (images.length > 0) {
+    const references: string[] = [];
+    for (const f of images) {
+      const buf = await f.arrayBuffer();
+      const b64 = Buffer.from(buf).toString("base64");
+      references.push(`data:${f.type || "image/png"};base64,${b64}`);
+    }
+    payload.images = references;
+    endpoint = "/images/edits";
+  }
+
+  const res = await fetch(`${CFG.baseUrl}${endpoint}`, {
     method: "POST",
     headers: makeHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({
-      model,
-      prompt,
-      size: dims,
-      n: 1,
-      response_format: "b64_json",
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!res.ok) {
