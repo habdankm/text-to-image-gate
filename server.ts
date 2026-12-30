@@ -95,9 +95,11 @@ function getConfig(): ProviderConfig {
       title: "Image Generator (maswerk)",
       availableModels: [
         { id: "qwen-image-2.1", label: "Qwen Image 2.1 (maswerk)", model: "qwen-image-2.1", apiType: "maswerk-images",
-          // Qwen-Image-2.1 model card "Supported Aspect Ratios" (all multiples of 32)
-          sizes: ["1:1-2048x2048", "4:3-2400x1792", "3:4-1792x2400", "3:2-2528x1696", "2:3-1696x2528", "16:9-2752x1536", "9:16-1536x2752"],
-          defaultSize: "1:1-2048x2048", qualities: ["low"], defaultQuality: "low" },
+          // Qwen-Image-2.1: lighter working sizes first (multiples of 32, fast enough to stay under a 300 s request), then the model card's full
+          // "Supported Aspect Ratios". 2048x2048 default made one edit take 314 s on cristal (12.3 s/step, 29.5 GB VRAM) and hit the fetch timeout.
+          sizes: ["1:1-1024x1024", "4:3-1024x768", "3:4-768x1024", "3:2-1024x672", "2:3-672x1024", "16:9-1024x576", "9:16-576x1024",
+                  "1:1-2048x2048", "4:3-2400x1792", "3:4-1792x2400", "3:2-2528x1696", "2:3-1696x2528", "16:9-2752x1536", "9:16-1536x2752"],
+          defaultSize: "1:1-1024x1024", qualities: ["low"], defaultQuality: "low" },
       ],
     };
   }
@@ -373,6 +375,8 @@ async function generateImageMaswerk(
     method: "POST",
     headers: makeHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
+    // A big edit on the model tier may take several minutes; Bun's default fetch timeout (300 s) cut off a run that finished at 314 s.
+    signal: AbortSignal.timeout(15 * 60 * 1000),
   });
 
   if (!res.ok) {
