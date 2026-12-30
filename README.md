@@ -38,6 +38,10 @@ bun install
 | `OPENROUTER_API_KEY` | — | Required when using OpenRouter |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | Custom base URL (optional) |
 | `MASWERK_BASE_URL` | `http://127.0.0.1:5054/v1` | maswerk model tier OpenAI-compatible base URL |
+| `DEFAULT_IMAGE_MODEL` | first model of the list | model id preselected in the **Image model** combobox (the combobox can still pick any other model from the list) |
+| `DEFAULT_DESCRIBE_MODEL` | first describe model | model id preselected in the **Describe model** combobox (same rule) |
+| `MASWERK_IMAGE_MODEL` / `OPENAI_IMAGE_MODEL` / `OPENROUTER_IMAGE_MODEL` | — | provider-scoped variants of `DEFAULT_IMAGE_MODEL` |
+| `MASWERK_DESCRIBE_MODEL` / `OPENAI_DESCRIBE_MODEL` / `OPENROUTER_DESCRIBE_MODEL` | — | provider-scoped variants of `DEFAULT_DESCRIBE_MODEL` |
 | `DEEPSEEK_API_KEY` | — | Required by the maswerk provider for image descriptions/translations (DeepSeek vision) |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com/v1` | DeepSeek OpenAI-compatible base URL |
 | `DEEPSEEK_VISION_MODEL` | `deepseek-flash` | DeepSeek multimodal model (accepts `image_url` content blocks) |
@@ -122,6 +126,14 @@ curl -s http://localhost:3000/models
 
 Returns the full array of available model configs (source of truth). Each entry contains `id`, `label`, `model`, `apiType`, `sizes`, `defaultSize`, `qualities`, `defaultQuality`.
 
+### `GET /describe-models`
+
+Returns the describe/translate combobox choices: `[{ id, label }]` (endpoints and keys stay on the server).
+
+### `GET /defaults`
+
+Returns `{ "imageModel": "...", "describeModel": "..." }` — the preselected ids from `DEFAULT_IMAGE_MODEL` / `DEFAULT_DESCRIBE_MODEL` (or provider-scoped names), falling back to the first model.
+
 ### `POST /generate`
 
 Accepts `multipart/form-data`:
@@ -167,18 +179,48 @@ Content inside double quotes `"..."` is never translated. Returns `{ "translated
 
 ## Models
 
-### OpenAI (default)
-- Image model: `gpt-image-2` (sizes: 1024x1024, 1536x1024, 1024x1536, 2048x2048, 2048x1152; qualities: low/medium/high)
-- Describe model: `gpt-4.1-nano`
-- Endpoint: `https://api.openai.com/v1`
+The provider (`AI_PROVIDER`, or `server.json`) decides which model list exists. Both comboboxes — **Image model** and **Describe model** — list every model of that provider; `DEFAULT_IMAGE_MODEL` / `DEFAULT_DESCRIBE_MODEL` (or the provider-scoped names) only choose which one is preselected at startup (`GET /defaults`).
 
-### OpenRouter
-- Default image model: `openai/gpt-5.4-image-2`
-- All 7 models selectable from the UI: GPT-5.4 Image 2, Seedream 4.5, Nano Banana Pro, Recraft v4.1 Pro, Flux 2 Max, Riverflow v2 Pro, Grok Imagine
-- Describe model: `openai/gpt-4.1-nano`
-- Endpoint: `https://openrouter.ai/api/v1`
+### maswerk (`AI_PROVIDER=maswerk`)
 
-Models are loaded dynamically from `/models` endpoint — no hardcoded options in HTML.
+Image models (rendered by the maswerk model tier, `POST {MASWERK_BASE_URL}/images/generations`, or `/images/edits` when reference images are attached):
+
+| id | label | sizes | notes |
+|---|---|---|---|
+| `qwen-image-2.1` | Qwen Image 2.1 (maswerk) | 35 sizes (multiples of 32): 512/768/1024/1536 tiers + model-card ratios 2048², 2400×1792, 1792×2400, 2528×1696, 1696×2528, 2752×1536, 1536×2752; default `1:1-1024x1024` | Qwen-Image-2.1 via maswerk; text-to-image and editing with up to 10 reference images |
+
+Describe/translate models (`GET /describe-models`):
+
+| id | label | endpoint |
+|---|---|---|
+| `qwen4-35b-abliterated` | Qwen4 35B (`QWEN4_MODEL`) | `QWEN4_BASE_URL` (default `http://127.0.0.1:8010/v1`) — llama-server with `--mmproj` |
+| `deepseek-flash` | DeepSeek vision (`DEEPSEEK_VISION_MODEL`) | `https://api.deepseek.com/v1` with `DEEPSEEK_API_KEY` |
+
+Default describe model: `qwen4-35b-abliterated` (first in the list); `DEFAULT_DESCRIBE_MODEL=deepseek-flash` switches the default back.
+
+### OpenAI (`AI_PROVIDER=openai`)
+
+| id | label | model | sizes / qualities |
+|---|---|---|---|
+| `gpt-image-2` | GPT-5.4 Image 2 | `gpt-image-2` | 1024x1024, 1536x1024, 1024x1536, 2048x2048, 2048x1152; low/medium/high |
+
+Describe model: `gpt-4.1-nano` (`DEFAULT_DESCRIBE_MODEL`). Endpoint: `https://api.openai.com/v1`.
+
+### OpenRouter (`AI_PROVIDER=openrouter`)
+
+| id | label | model |
+|---|---|---|
+| `gpt-image-2` | GPT-5.4 Image 2 | `openai/gpt-5.4-image-2` |
+| `seedream-4.5` | Seedream 4.5 | `bytedance-seed/seedream-4.5` |
+| `gemini-3-pro-image` | Nano Banana Pro | `google/gemini-3-pro-image-preview` |
+| `recraft-v4.1-pro` | Recraft v4.1 Pro | `recraft/recraft-v4.1-pro` |
+| `flux-2-max` | Flux 2 Max | `black-forest-labs/flux.2-max` |
+| `riverflow-v2-pro` | Riverflow v2 Pro | `sourceful/riverflow-v2-pro` |
+| `grok-imagine` | Grok Imagine | `x-ai/grok-imagine-image-quality` |
+
+Describe model: `openai/gpt-4.1-nano`. Endpoint: `https://openrouter.ai/api/v1`.
+
+Models are loaded dynamically from `/models` (and `/describe-models`, `/defaults`) — no hardcoded options in HTML.
 
 ---
 

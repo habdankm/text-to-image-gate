@@ -45,9 +45,21 @@ type ProviderConfig = {
   visionApiKey?: string;
   visionModel?: string;
   describeModels?: DescribeModelOption[];  // choices for the describe/translate model combobox
+  defaultImageModel?: string;              // preselected image model (env only sets the DEFAULT; the combobox can pick any)
+  defaultDescribeModel?: string;           // preselected describe/translate model (same rule)
   title: string;
   availableModels: ImageModelConfig[];
 };
+
+// Environment sets the DEFAULT of a combobox, never the only choice: DEFAULT_IMAGE_MODEL / DEFAULT_DESCRIBE_MODEL (generic)
+// or the provider-scoped spelling (MASWERK_IMAGE_MODEL, OPENAI_IMAGE_MODEL, OPENROUTER_IMAGE_MODEL, ...).
+function envDefault(provider: string, kind: "IMAGE_MODEL" | "DESCRIBE_MODEL"): string | undefined {
+  const generic = process.env["DEFAULT_" + kind];
+  if (generic && generic.trim() !== "") return generic.trim();
+  const scoped = process.env[provider.toUpperCase().replace(/[^A-Z0-9]/g, "_") + "_" + kind];
+  if (scoped && scoped.trim() !== "") return scoped.trim();
+  return undefined;
+}
 
 // One choice of the describe/translate combobox. `baseUrl`/`apiKey`/`model` override the provider's vision endpoint,
 // so one provider can offer models living on different servers (DeepSeek vision + the local qwen4 llama-server).
@@ -92,6 +104,8 @@ function getConfig(): ProviderConfig {
         { id: qwen4Model, label: "Qwen4 35B (" + qwen4Model + ")", baseUrl: qwen4Base, apiKey: process.env.QWEN4_API_KEY || "", model: qwen4Model },
         { id: dv, label: "DeepSeek vision (" + dv + ")", baseUrl: deepseekBase, apiKey: deepseekKey, model: dv },
       ],
+      defaultImageModel: envDefault("maswerk", "IMAGE_MODEL"),
+      defaultDescribeModel: envDefault("maswerk", "DESCRIBE_MODEL"),
       title: "Image Generator (maswerk)",
       availableModels: [
         { id: "qwen-image-2.1", label: "Qwen Image 2.1 (maswerk)", model: "qwen-image-2.1", apiType: "maswerk-images",
@@ -114,6 +128,8 @@ function getConfig(): ProviderConfig {
       baseUrl: process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
       describeModel: "openai/gpt-4.1-nano",
       describeModels: [{ id: "openai/gpt-4.1-nano", label: "GPT-4.1 nano (OpenRouter)" }],
+      defaultImageModel: envDefault("openrouter", "IMAGE_MODEL"),
+      defaultDescribeModel: envDefault("openrouter", "DESCRIBE_MODEL"),
       title: "Image Generator",
       availableModels: [
         { id: "gpt-image-2",      label: "GPT-5.4 Image 2",  model: "openai/gpt-5.4-image-2",       apiType: "openrouter-chat", modalities: ["image", "text"], sizes: ["1:1-1024x1024", "16:9-1536x1024", "9:16-1024x1536", "1:1-2048x2048", "16:9-2048x1152"], defaultSize: "1:1-1024x1024", qualities: ["low", "medium", "high"], defaultQuality: "low" },
@@ -131,6 +147,8 @@ function getConfig(): ProviderConfig {
     baseUrl: "https://api.openai.com/v1",
     describeModel: "gpt-4.1-nano",
     describeModels: [{ id: "gpt-4.1-nano", label: "GPT-4.1 nano" }],
+    defaultImageModel: envDefault("openai", "IMAGE_MODEL"),
+    defaultDescribeModel: envDefault("openai", "DESCRIBE_MODEL"),
     title: "Image Generator",
     availableModels: [
       { id: "gpt-image-2", label: "GPT-5.4 Image 2", model: "gpt-image-2", apiType: "openai-images", sizes: ["1:1-1024x1024", "16:9-1536x1024", "9:16-1024x1536", "1:1-2048x2048", "16:9-2048x1152"], defaultSize: "1:1-1024x1024", qualities: ["low", "medium", "high"], defaultQuality: "low" },
@@ -146,7 +164,24 @@ function resolveModel(modelId: string | null): ImageModelConfig {
     const found = CFG.availableModels.find(m => m.id === modelId);
     if (found) return found;
   }
+  if (CFG.defaultImageModel) {
+    const preferred = CFG.availableModels.find(m => m.id === CFG.defaultImageModel);
+    if (preferred) return preferred;
+  }
   return CFG.availableModels[0];
+}
+
+function defaultImageModelId(): string {
+  return resolveModel(null).id;
+}
+
+function defaultDescribeModelId(): string {
+  const wanted = CFG.defaultDescribeModel;
+  if (wanted) {
+    const found = describeModels().find((m) => m.id === wanted);
+    if (found) return found.id;
+  }
+  return describeModels()[0].id;
 }
 
 // ----- Helpers -----
@@ -195,6 +230,11 @@ function publicDescribeModels(): { id: string; label: string }[] {
 // An omitted model means the provider's default; an unknown one is null, so the route can answer 400 naming the known ids.
 function resolveDescribeModel(raw: any): DescribeModelOption | null {
   if (raw === undefined || raw === null || String(raw).trim() === "") {
+    const wanted = CFG.defaultDescribeModel;
+    if (wanted) {
+      const preferred = describeModels().find((m) => m.id === wanted);
+      if (preferred) return preferred;
+    }
     return describeModels()[0];
   }
   const wanted = String(raw).trim();
@@ -715,6 +755,7 @@ const HTML = `<!DOCTYPE html>
 <script>
 (function() {
   var MODELS = [];
+  var DEFAULTS = { imageModel: null, describeModel: null };
   var files = [];
   var nextId = 0;
 
@@ -765,8 +806,15 @@ const HTML = `<!DOCTYPE html>
       qualitySelect.appendChild(opt);
     });
   }
-  // Fetch models from backend, then build UI
-  fetch('/models').then(function(r) { return r.json(); }).then(function(data) {
+  // Fetch defaults first; both comboboxes wait for it so the preselected option is the env-configured default, not the first item.
+  var defaultsReady = fetch('/defaults').then(function(r) { return r.json(); }).catch(function() { return DEFAULTS; });
+  // Fetch models + defaults from backend, then build UI (env only sets which option is preselected)
+  Promise.all([
+    fetch('/models').then(function(r) { return r.json(); }),
+    defaultsReady,
+  ]).then(function(loaded) {
+    var data = loaded[0];
+    DEFAULTS = loaded[1] || DEFAULTS;
     MODELS = data;
     // Build model select
     modelSelect.innerHTML = '';
@@ -774,9 +822,12 @@ const HTML = `<!DOCTYPE html>
       var opt = document.createElement('option');
       opt.value = m.id;
       opt.textContent = m.label;
-      if (i === 0) opt.selected = true;
+      if ((DEFAULTS.imageModel && m.id === DEFAULTS.imageModel) || (!DEFAULTS.imageModel && i === 0)) opt.selected = true;
       modelSelect.appendChild(opt);
     });
+    if (DEFAULTS.imageModel && MODELS.some(function(m) { return m.id === DEFAULTS.imageModel; })) {
+      modelSelect.value = DEFAULTS.imageModel;
+    }
     populateSizesAndQualities(modelSelect.value);
   }).catch(function(err) {
     setStatus('Failed to load models: ' + err.message, true);
@@ -787,15 +838,21 @@ const HTML = `<!DOCTYPE html>
   });
 
   // Describe/translate model combobox: choices come from /describe-models (provider's vision models).
-  fetch('/describe-models').then(function(r) { return r.json(); }).then(function(list) {
+  defaultsReady.then(function() { return fetch('/describe-models'); }).then(function(r) { return r.json(); }).then(function(list) {
+    if (DEFAULTS.describeModel && list.some(function(m) { return m.id === DEFAULTS.describeModel; })) {
+      describeModelSelect.dataset.default = DEFAULTS.describeModel;
+    }
     describeModelSelect.innerHTML = '';
     list.forEach(function(m, i) {
       var opt = document.createElement('option');
       opt.value = m.id;
       opt.textContent = m.label || m.id;
-      if (i === 0) opt.selected = true;
+      if ((DEFAULTS.describeModel && m.id === DEFAULTS.describeModel) || (!DEFAULTS.describeModel && i === 0)) opt.selected = true;
       describeModelSelect.appendChild(opt);
     });
+    if (DEFAULTS.describeModel && list.some(function(m) { return m.id === DEFAULTS.describeModel; })) {
+      describeModelSelect.value = DEFAULTS.describeModel;
+    }
   }).catch(function() {});
 
   function setStatus(msg, isError) {
@@ -1412,6 +1469,13 @@ ${text}`;
     // GET /describe-models — models offered in the describe/translate combobox
     if (url.pathname === "/describe-models" && req.method === "GET") {
       return new Response(JSON.stringify(publicDescribeModels()), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    // GET /defaults — which options the comboboxes preselect (DEFAULT_IMAGE_MODEL / DEFAULT_DESCRIBE_MODEL or provider-scoped names)
+    if (url.pathname === "/defaults" && req.method === "GET") {
+      return new Response(JSON.stringify({ imageModel: defaultImageModelId(), describeModel: defaultDescribeModelId() }), {
         headers: { "Content-Type": "application/json" },
       });
     }
