@@ -1033,8 +1033,20 @@ const HTML = `<!DOCTYPE html>
   dropZone.addEventListener('dragleave', function() { dropZone.classList.remove('drag-over'); });
   dropZone.addEventListener('drop', function(e) {
     e.preventDefault();
+    e.stopPropagation();
     dropZone.classList.remove('drag-over');
     if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+  });
+  // BE FORGIVING ABOUT WHERE THE DROP LANDS: a file released a few pixels outside the dashed zone used to fall through to the browser
+  // (which navigates away to the image). Any drop on the page is accepted, and dragover is cancelled everywhere so the browser never
+  // treats the drag as navigation.
+  document.addEventListener('dragover', function(e) { e.preventDefault(); });
+  document.addEventListener('drop', function(e) {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+      addFiles(e.dataTransfer.files);
+    }
   });
   filePicker.addEventListener('change', function() {
     if (filePicker.files.length) addFiles(filePicker.files);
