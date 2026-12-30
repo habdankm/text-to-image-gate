@@ -34,6 +34,8 @@ bun install
 | Variable | Default | Description |
 |---|---|---|
 | `AI_PROVIDER` | `openai` | Which provider's model is **preselected** (`openai`, `openrouter`, `maswerk`); every configured provider's models are always in the combobox |
+| `API_KEY` | — | Generic key used by a provider whose own `*_API_KEY` is empty |
+| `API_URI` | — | Generic base-URI override for requests (the UI's **API URI** field sends the same per-request override; empty = the provider's known URI) |
 | `OPENAI_API_KEY` | — | Required when using OpenAI |
 | `OPENROUTER_API_KEY` | — | Required when using OpenRouter |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | Custom base URL (optional) |

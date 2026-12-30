@@ -89,25 +89,34 @@ type ImageModelConfig = {
 // EVERY configured provider contributes its models to ONE combobox; AI_PROVIDER / DEFAULT_* only choose the preselected item.
 type ProviderConnection = { name: string; apiKey: string; baseUrl: string; title: string; openrouter: boolean };
 
+// GENERIC OVERRIDES: API_KEY is the key ANY provider accepts when its own variable is empty; API_URI replaces the endpoint globally
+// (the UI text field sends the same override per request). Empty => the provider's well-known URI.
+function apiUriOverride(raw?: string | null): string | undefined {
+  const chosen = raw != null ? String(raw).trim() : "";
+  if (chosen !== "") return chosen;
+  const fromEnv = (process.env.API_URI || "").trim();
+  return fromEnv !== "" ? fromEnv : undefined;
+}
+
 function connections(): Record<string, ProviderConnection> {
   return {
     openai: {
       name: "openai",
-      apiKey: process.env.OPENAI_API_KEY || "",
+      apiKey: process.env.OPENAI_API_KEY || process.env.API_KEY || "",
       baseUrl: "https://api.openai.com/v1",
       title: "Image Generator",
       openrouter: false,
     },
     openrouter: {
       name: "openrouter",
-      apiKey: process.env.OPENROUTER_API_KEY || "",
+      apiKey: process.env.OPENROUTER_API_KEY || process.env.API_KEY || "",
       baseUrl: process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
       title: "Image Generator",
       openrouter: true,
     },
     maswerk: {
       name: "maswerk",
-      apiKey: process.env.MASWERK_API_KEY || "",
+      apiKey: process.env.MASWERK_API_KEY || process.env.API_KEY || "",
       baseUrl: process.env.MASWERK_BASE_URL || "http://127.0.0.1:5054/v1",
       title: "Image Generator (maswerk)",
       openrouter: false,
@@ -116,13 +125,17 @@ function connections(): Record<string, ProviderConnection> {
 }
 
 const CONNS = connections();
-function connectionFor(provider?: string): ProviderConnection {
-  return CONNS[provider || "openai"] || CONNS.openai;
+function connectionFor(provider?: string, uriOverride?: string): ProviderConnection {
+  const known = CONNS[provider || "openai"] || CONNS.openai;
+  const override = apiUriOverride(uriOverride);
+  return override ? { ...known, baseUrl: override } : known;
 }
 function missingKey(provider?: string): string | null {
   const name = provider || "openai";
-  if (name === "openai" && !CONNS.openai.apiKey) return "OPENAI_API_KEY not set";
-  if (name === "openrouter" && !CONNS.openrouter.apiKey) return "OPENROUTER_API_KEY not set";
+  const conn = connectionFor(name);
+  if ((name === "openai" || name === "openrouter") && !conn.apiKey) {
+    return (name === "openai" ? "OPENAI_API_KEY" : "OPENROUTER_API_KEY") + " (or API_KEY) not set";
+  }
   return null;
 }
 
@@ -153,7 +166,7 @@ function getConfig(): ProviderConfig {
   ];
   const dv = process.env.DEEPSEEK_VISION_MODEL || "deepseek-flash";
   const deepseekBase = process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1";
-  const deepseekKey = process.env.DEEPSEEK_API_KEY || "";
+  const deepseekKey = process.env.DEEPSEEK_API_KEY || process.env.API_KEY || "";
   const qwen4Base = process.env.QWEN4_BASE_URL || "http://127.0.0.1:8010/v1";
   const qwen4Model = process.env.QWEN4_MODEL || "qwen4-35b-abliterated";
   return {
@@ -164,7 +177,7 @@ function getConfig(): ProviderConfig {
     visionApiKey: deepseekKey,
     visionModel: dv,
     describeModels: [
-      { id: qwen4Model, label: "Qwen4 35B (" + qwen4Model + ")", baseUrl: qwen4Base, apiKey: process.env.QWEN4_API_KEY || "", model: qwen4Model, provider: "maswerk" },
+      { id: qwen4Model, label: "Qwen4 35B (" + qwen4Model + ")", baseUrl: qwen4Base, apiKey: process.env.QWEN4_API_KEY || process.env.API_KEY || "", model: qwen4Model, provider: "maswerk" },
       { id: dv, label: "DeepSeek vision (" + dv + ")", baseUrl: deepseekBase, apiKey: deepseekKey, model: dv, provider: "maswerk" },
       { id: "gpt-6-luna", label: "GPT-6 Luna (OpenAI)", baseUrl: CONNS.openai.baseUrl, apiKey: CONNS.openai.apiKey, model: "gpt-6-luna", provider: "openai" },
       { id: "openai/gpt-6-luna", label: "GPT-6 Luna (OpenRouter)", baseUrl: CONNS.openrouter.baseUrl, apiKey: CONNS.openrouter.apiKey, model: "openai/gpt-6-luna", provider: "openrouter" },
@@ -275,10 +288,11 @@ function resolveDescribeModel(raw: any): DescribeModelOption | null {
   return found || null;
 }
 
-function describeEndpoint(option: DescribeModelOption): { baseUrl: string; apiKey: string; model: string } {
+function describeEndpoint(option: DescribeModelOption, uriOverride?: string): { baseUrl: string; apiKey: string; model: string } {
   const key = option.apiKey !== undefined ? option.apiKey : (CFG.visionApiKey !== undefined ? CFG.visionApiKey : CFG.apiKey);
+  const override = apiUriOverride(uriOverride);
   return {
-    baseUrl: option.baseUrl || visionBaseUrl(),
+    baseUrl: override || option.baseUrl || visionBaseUrl(),
     apiKey: key || "",
     model: option.model || option.id,
   };
@@ -310,9 +324,9 @@ async function fileToDataUri(file: File): Promise<string> {
 }
 
 // ----- Provider: Describe an image (vision) -----
-async function describeImage(imageFile: File, language: string = "English", option?: DescribeModelOption): Promise<{ name: string; description: string }> {
+async function describeImage(imageFile: File, language: string = "English", option?: DescribeModelOption, apiUri?: string): Promise<{ name: string; description: string }> {
   const chosen = option || describeModels()[0];
-  const endpoint = describeEndpoint(chosen);
+  const endpoint = describeEndpoint(chosen, apiUri);
   const dataUri = await fileToDataUri(imageFile);
 
   const sysPrompt = `Describe this image in two short sentences in ${language}. Give it a short name (3 words) that best fits what it is. Return JSON: {"name":"...","description":"..."}`;
@@ -358,16 +372,17 @@ async function generateImage(
   images: File[],
   modelConfig: ImageModelConfig,
   size: string = "512x512",
-  quality: string = "low"
+  quality: string = "low",
+  apiUri?: string
 ): Promise<string> {
   if (modelConfig.apiType === "openai-images") {
-    return generateImageOpenAI(prompt, images, modelConfig.model, size, quality, modelConfig.provider || "openai");
+    return generateImageOpenAI(prompt, images, modelConfig.model, size, quality, modelConfig.provider || "openai", apiUri);
   }
   if (modelConfig.apiType === "maswerk-images") {
-    return generateImageMaswerk(prompt, images, modelConfig.model, size, modelConfig.provider || "maswerk");
+    return generateImageMaswerk(prompt, images, modelConfig.model, size, modelConfig.provider || "maswerk", apiUri);
   }
   // openrouter-chat
-  return generateImageOpenRouter(prompt, images, modelConfig.model, modelConfig.modalities, modelConfig.imageConfig, size, quality, modelConfig.provider || "openrouter");
+  return generateImageOpenRouter(prompt, images, modelConfig.model, modelConfig.modalities, modelConfig.imageConfig, size, quality, modelConfig.provider || "openrouter", apiUri);
 }
 
 async function generateImageOpenAI(
@@ -376,9 +391,10 @@ async function generateImageOpenAI(
   model: string,
   size: string = "512x512",
   quality: string = "low",
-  provider: string = "openai"
+  provider: string = "openai",
+  apiUri?: string
 ): Promise<string> {
-  const conn = connectionFor(provider);
+  const conn = connectionFor(provider, apiUri);
   let openaiRes: Response;
 
   // Extract WIDTHxHEIGHT from labels like "1:1-1024x1024"
@@ -387,7 +403,7 @@ async function generateImageOpenAI(
   if (images.length === 0) {
     openaiRes = await fetch(`${conn.baseUrl}/images/generations`, {
       method: "POST",
-      headers: makeHeaders({ "Content-Type": "application/json" }, provider),
+      headers: {"Content-Type": "application/json", ...(conn.apiKey ? { Authorization: `Bearer ${conn.apiKey}` } : {}), ...(conn.openrouter ? { "HTTP-Referer": "http://localhost:3000", "X-Title": conn.title } : {})},
       body: JSON.stringify({
         model,
         prompt,
@@ -404,7 +420,7 @@ async function generateImageOpenAI(
 
     openaiRes = await fetch(`${conn.baseUrl}/images/edits`, {
       method: "POST",
-      headers: makeHeaders({ Accept: "application/json" }, provider),
+      headers: {Accept: "application/json", ...(conn.apiKey ? { Authorization: `Bearer ${conn.apiKey}` } : {}), ...(conn.openrouter ? { "HTTP-Referer": "http://localhost:3000", "X-Title": conn.title } : {})},
       body: form,
     });
   }
@@ -429,9 +445,10 @@ async function generateImageMaswerk(
   images: File[],
   model: string,
   size: string = "1024x1024",
-  provider: string = "maswerk"
+  provider: string = "maswerk",
+  apiUri?: string
 ): Promise<string> {
-  const conn = connectionFor(provider);
+  const conn = connectionFor(provider, apiUri);
   // Extract WIDTHxHEIGHT from labels like "1:1-1024x1024"
   const dims = size.includes("-") ? size.split("-").pop() || size : size;
 
@@ -457,7 +474,7 @@ async function generateImageMaswerk(
 
   const res = await fetch(`${conn.baseUrl}${endpoint}`, {
     method: "POST",
-    headers: makeHeaders({ "Content-Type": "application/json" }, provider),
+    headers: {"Content-Type": "application/json", ...(conn.apiKey ? { Authorization: `Bearer ${conn.apiKey}` } : {}), ...(conn.openrouter ? { "HTTP-Referer": "http://localhost:3000", "X-Title": conn.title } : {})},
     body: JSON.stringify(payload),
     // A big edit on the model tier may take many minutes (2048² edit measured 314 s on cristal); wait up to 45 minutes instead of Bun's 300 s default.
     signal: AbortSignal.timeout(45 * 60 * 1000),
@@ -484,9 +501,10 @@ async function generateImageOpenRouter(
   imageConfig?: Record<string, any>,
   size: string = "512x512",
   quality: string = "low",
-  provider: string = "openrouter"
+  provider: string = "openrouter",
+  apiUri?: string
 ): Promise<string> {
-  const conn = connectionFor(provider);
+  const conn = connectionFor(provider, apiUri);
   const messages: any[] = [];
 
   if (images.length > 0) {
@@ -528,7 +546,7 @@ async function generateImageOpenRouter(
 
   const res = await fetch(`${conn.baseUrl}/chat/completions`, {
     method: "POST",
-    headers: makeHeaders({ "Content-Type": "application/json" }, provider),
+    headers: {"Content-Type": "application/json", ...(conn.apiKey ? { Authorization: `Bearer ${conn.apiKey}` } : {}), ...(conn.openrouter ? { "HTTP-Referer": "http://localhost:3000", "X-Title": conn.title } : {})},
     body: JSON.stringify(body),
   });
 
@@ -612,6 +630,11 @@ const HTML = `<!DOCTYPE html>
   .header-row select:focus { border-color: #6c8cff; }
   .header-row select option { background: #1a1a24; color: #e0e0e0; }
   .hdr-label { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; color: #9aa0b0; }
+  #apiUriInput {
+    background: #1a1a24; color: #e0e0e0; border: 1px solid #2a2a3a; border-radius: 8px;
+    padding: 0.4rem 0.7rem; font-size: 0.8rem; font-family: inherit; outline: none; width: 250px;
+  }
+  #apiUriInput:focus { border-color: #6c8cff; }
 
   /* Language input + translate */
   #langInput {
@@ -745,6 +768,7 @@ const HTML = `<!DOCTYPE html>
     <h1>Image Generator</h1>
     <label class="hdr-label" title="Model that renders the image">Image model <select id="modelSelect"></select></label>
     <label class="hdr-label" title="Model that describes uploaded images and translates the prompt">Describe model <select id="describeModelSelect"></select></label>
+    <input id="apiUriInput" type="text" placeholder="API URI (optional; empty = provider URI)" title="Override the API base URI for this request; API_URI env sets the default. Known provider URIs are used when empty.">
     <button id="translateBtn">Translate</button>
     <input list="langList" id="langInput" value="English" placeholder="Language...">
     <datalist id="langList">
@@ -796,7 +820,7 @@ const HTML = `<!DOCTYPE html>
 <script>
 (function() {
   var MODELS = [];
-  var DEFAULTS = { imageModel: null, describeModel: null };
+  var DEFAULTS = { imageModel: null, describeModel: null, apiUri: "" };
   var files = [];
   var nextId = 0;
 
@@ -808,6 +832,7 @@ const HTML = `<!DOCTYPE html>
   var sendBtn     = document.getElementById('sendBtn');
   var modelSelect = document.getElementById('modelSelect');
   var describeModelSelect = document.getElementById('describeModelSelect');
+  var apiUriInput = document.getElementById('apiUriInput');
   var newBtn      = document.getElementById('newBtn');
   var statusEl    = document.getElementById('status');
   var outputDiv   = document.getElementById('output');
@@ -856,6 +881,7 @@ const HTML = `<!DOCTYPE html>
   ]).then(function(loaded) {
     var data = loaded[0];
     DEFAULTS = loaded[1] || DEFAULTS;
+    if (apiUriInput && DEFAULTS.apiUri) apiUriInput.value = DEFAULTS.apiUri;
     MODELS = data;
     // Build model select
     modelSelect.innerHTML = '';
@@ -1031,6 +1057,9 @@ const HTML = `<!DOCTYPE html>
     formData.append('language', lang);
     if (describeModelSelect && describeModelSelect.value) {
       formData.append('model', describeModelSelect.value);
+    }
+    if (apiUriInput && apiUriInput.value.trim()) {
+      formData.append('apiUri', apiUriInput.value.trim());
     }
 
     try {
@@ -1224,7 +1253,7 @@ const HTML = `<!DOCTYPE html>
       var res = await fetch('/translate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: text, language: lang, model: describeModelSelect ? describeModelSelect.value : undefined }),
+        body: JSON.stringify({ text: text, language: lang, model: describeModelSelect ? describeModelSelect.value : undefined, apiUri: apiUriInput ? (apiUriInput.value.trim() || undefined) : undefined }),
       });
       if (!res.ok) { throw new Error(await res.text()); }
       var data = await res.json();
@@ -1256,6 +1285,9 @@ const HTML = `<!DOCTYPE html>
     for (var i = 0; i < files.length; i++) formData.append('images', files[i].file);
     formData.append('prompt', fullPrompt);
     formData.append('model', modelSelect.value);
+    if (apiUriInput && apiUriInput.value.trim()) {
+      formData.append('apiUri', apiUriInput.value.trim());
+    }
     formData.append('size', sizeSelect.value);
     formData.append('quality', qualitySelect.value);
 
@@ -1421,6 +1453,7 @@ const server = Bun.serve({
       if (requestedDescribeModel === null) {
         return new Response("Unknown describe model; available: " + describeModels().map((m) => m.id).join(", "), { status: 400 });
       }
+      const describeApiUri = formData.get("apiUri")?.toString();
 
       const visionProblem = visionKeyProblem(requestedDescribeModel);
       if (visionProblem) {
@@ -1429,7 +1462,7 @@ const server = Bun.serve({
 
       try {
         logLine("describe", "model=" + requestedDescribeModel.id + " language=" + language + " image=" + imageFile.name + " bytes=" + imageFile.size);
-        const result = await describeImage(imageFile, language, requestedDescribeModel);
+        const result = await describeImage(imageFile, language, requestedDescribeModel, describeApiUri);
         logLine("describe-ok", JSON.stringify(result));
         return new Response(JSON.stringify(result), {
           headers: { "Content-Type": "application/json" },
@@ -1449,6 +1482,7 @@ const server = Bun.serve({
       }
       const text = body.text;
       const targetLang = body.language || "English";
+      const translateApiUri = body.apiUri;
       const requestedDescribeModel = resolveDescribeModel(body.model);
       if (requestedDescribeModel === null) {
         return new Response(JSON.stringify({ error: "Unknown describe model; available: " + describeModels().map((m) => m.id).join(", ") }), { status: 400, headers: { "Content-Type": "application/json" } });
@@ -1466,7 +1500,7 @@ ${text}`;
 
       try {
         logLine("translate", "model=" + requestedDescribeModel.id + " language=" + targetLang + " chars=" + text.length);
-        const translateEndpoint = describeEndpoint(requestedDescribeModel);
+        const translateEndpoint = describeEndpoint(requestedDescribeModel, translateApiUri);
         const res = await fetch(`${translateEndpoint.baseUrl}/chat/completions`, {
           method: "POST",
           headers: describeHeadersFor(translateEndpoint.apiKey, { "Content-Type": "application/json" }),
@@ -1508,7 +1542,7 @@ ${text}`;
 
     // GET /defaults — which options the comboboxes preselect (DEFAULT_IMAGE_MODEL / DEFAULT_DESCRIBE_MODEL or provider-scoped names)
     if (url.pathname === "/defaults" && req.method === "GET") {
-      return new Response(JSON.stringify({ imageModel: defaultImageModelId(), describeModel: defaultDescribeModelId() }), {
+      return new Response(JSON.stringify({ imageModel: defaultImageModelId(), describeModel: defaultDescribeModelId(), apiUri: (process.env.API_URI || "").trim() }), {
         headers: { "Content-Type": "application/json" },
       });
     }
@@ -1525,6 +1559,7 @@ ${text}`;
       const modelId = formData.get("model")?.toString() || null;
       const sizeField = formData.get("size")?.toString() || "512x512";
       const qualityField = formData.get("quality")?.toString() || "low";
+      const generateApiUri = formData.get("apiUri")?.toString();
       const imageFiles = formData.getAll("images").filter(
         (v) => v instanceof File
       ) as File[];
@@ -1536,7 +1571,7 @@ ${text}`;
       }
 
       try {
-        const imageDataUri = await generateImage(prompt, imageFiles, modelConfig, sizeField, qualityField);
+        const imageDataUri = await generateImage(prompt, imageFiles, modelConfig, sizeField, qualityField, generateApiUri);
         return new Response(JSON.stringify({ image: imageDataUri }), {
           headers: { "Content-Type": "application/json" },
         });
