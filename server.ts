@@ -32,9 +32,19 @@ type ProviderConfig = {
   visionBaseUrl?: string;
   visionApiKey?: string;
   visionModel?: string;
-  describeModels?: { id: string; label: string }[];  // choices for the describe/translate model combobox
+  describeModels?: DescribeModelOption[];  // choices for the describe/translate model combobox
   title: string;
   availableModels: ImageModelConfig[];
+};
+
+// One choice of the describe/translate combobox. `baseUrl`/`apiKey`/`model` override the provider's vision endpoint,
+// so one provider can offer models living on different servers (DeepSeek vision + the local qwen4 llama-server).
+type DescribeModelOption = {
+  id: string;        // value sent in the form/JSON and shown to the UI (apiKey is NEVER sent to the UI)
+  label: string;
+  baseUrl?: string;
+  apiKey?: string;
+  model?: string;
 };
 
 type ImageModelConfig = {
@@ -55,19 +65,27 @@ function getConfig(): ProviderConfig {
     // A model tier of maswerk on this machine (or reached over SSH): it speaks the OpenAI shapes on /v1 and needs no key.
     // Image generation -> maswerk; image descriptions/translation -> DeepSeek (deepseek-flash accepts image_url blocks).
     const dv = process.env.DEEPSEEK_VISION_MODEL || "deepseek-flash";
+    const deepseekBase = process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1";
+    const deepseekKey = process.env.DEEPSEEK_API_KEY || "";
+    const qwen4Base = process.env.QWEN4_BASE_URL || "http://127.0.0.1:8010/v1";
+    const qwen4Model = process.env.QWEN4_MODEL || "qwen4-35b-abliterated";
     return {
       apiKey: process.env.MASWERK_API_KEY || "",
       baseUrl: process.env.MASWERK_BASE_URL || "http://127.0.0.1:5054/v1",
       describeModel: dv,
-      visionBaseUrl: process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1",
-      visionApiKey: process.env.DEEPSEEK_API_KEY || "",
+      visionBaseUrl: deepseekBase,
+      visionApiKey: deepseekKey,
       visionModel: dv,
-      describeModels: [{ id: dv, label: "DeepSeek vision (" + dv + ")" }],
+      describeModels: [
+        { id: dv, label: "DeepSeek vision (" + dv + ")", baseUrl: deepseekBase, apiKey: deepseekKey, model: dv },
+        { id: qwen4Model, label: "Qwen4 35B (" + qwen4Model + ")", baseUrl: qwen4Base, apiKey: process.env.QWEN4_API_KEY || "", model: qwen4Model },
+      ],
       title: "Image Generator (maswerk)",
       availableModels: [
         { id: "qwen-image-2.1", label: "Qwen Image 2.1 (maswerk)", model: "qwen-image-2.1", apiType: "maswerk-images",
-          sizes: ["1:1-512x512", "1:1-1024x1024", "16:9-1024x576", "9:16-576x1024", "4:3-1024x768", "3:4-768x1024"],
-          defaultSize: "1:1-1024x1024", qualities: ["low"], defaultQuality: "low" },
+          // Qwen-Image-2.1 model card "Supported Aspect Ratios" (all multiples of 32)
+          sizes: ["1:1-2048x2048", "4:3-2400x1792", "3:4-1792x2400", "3:2-2528x1696", "2:3-1696x2528", "16:9-2752x1536", "9:16-1536x2752"],
+          defaultSize: "1:1-2048x2048", qualities: ["low"], defaultQuality: "low" },
       ],
     };
   }
@@ -143,21 +161,51 @@ function visionModel(): string {
   return CFG.visionModel || CFG.describeModel;
 }
 
-function describeModels(): { id: string; label: string }[] {
+function describeModels(): DescribeModelOption[] {
   if (CFG.describeModels && CFG.describeModels.length > 0) {
     return CFG.describeModels;
   }
-  return [{ id: visionModel(), label: visionModel() }];
+  return [{ id: visionModel(), label: visionModel(), baseUrl: visionBaseUrl(), apiKey: CFG.visionApiKey, model: visionModel() }];
+}
+
+// What the UI may see: ids and labels, NEVER apiKey.
+function publicDescribeModels(): { id: string; label: string }[] {
+  return describeModels().map((m) => ({ id: m.id, label: m.label }));
 }
 
 // An omitted model means the provider's default; an unknown one is null, so the route can answer 400 naming the known ids.
-function resolveDescribeModel(raw: any): string | null {
+function resolveDescribeModel(raw: any): DescribeModelOption | null {
   if (raw === undefined || raw === null || String(raw).trim() === "") {
-    return visionModel();
+    return describeModels()[0];
   }
   const wanted = String(raw).trim();
   const found = describeModels().find((m) => m.id === wanted);
-  return found ? found.id : null;
+  return found || null;
+}
+
+function describeEndpoint(option: DescribeModelOption): { baseUrl: string; apiKey: string; model: string } {
+  const key = option.apiKey !== undefined ? option.apiKey : (CFG.visionApiKey !== undefined ? CFG.visionApiKey : CFG.apiKey);
+  return {
+    baseUrl: option.baseUrl || visionBaseUrl(),
+    apiKey: key || "",
+    model: option.model || option.id,
+  };
+}
+
+function describeHeadersFor(apiKey: string, extra: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+  return headers;
+}
+
+function visionKeyProblem(option: DescribeModelOption): string | null {
+  const ep = describeEndpoint(option);
+  if (IS_MASWERK && !ep.apiKey && /deepseek/i.test(ep.baseUrl)) {
+    return "DEEPSEEK_API_KEY not set";
+  }
+  return null;
 }
 
 // Convert File to base64 data URI
@@ -168,16 +216,18 @@ async function fileToDataUri(file: File): Promise<string> {
 }
 
 // ----- Provider: Describe an image (vision) -----
-async function describeImage(imageFile: File, language: string = "English", model?: string): Promise<{ name: string; description: string }> {
+async function describeImage(imageFile: File, language: string = "English", option?: DescribeModelOption): Promise<{ name: string; description: string }> {
+  const chosen = option || describeModels()[0];
+  const endpoint = describeEndpoint(chosen);
   const dataUri = await fileToDataUri(imageFile);
 
   const sysPrompt = `Describe this image in two short sentences in ${language}. Give it a short name (3 words) that best fits what it is. Return JSON: {"name":"...","description":"..."}`;
 
-  const descRes = await fetch(`${visionBaseUrl()}/chat/completions`, {
+  const descRes = await fetch(`${endpoint.baseUrl}/chat/completions`, {
     method: "POST",
-    headers: makeVisionHeaders({ "Content-Type": "application/json" }),
+    headers: describeHeadersFor(endpoint.apiKey, { "Content-Type": "application/json" }),
     body: JSON.stringify({
-      model: model || visionModel(),
+      model: endpoint.model,
       messages: [
         {
           role: "user",
@@ -1226,8 +1276,9 @@ const server = Bun.serve({
         const keyName = IS_OPENROUTER ? "OPENROUTER_API_KEY" : "OPENAI_API_KEY";
         return new Response(`${keyName} not set`, { status: 500 });
       }
-      if (IS_MASWERK && !CFG.visionApiKey) {
-        return new Response("DEEPSEEK_API_KEY not set", { status: 500 });
+      const visionProblem = visionKeyProblem(requestedDescribeModel);
+      if (visionProblem) {
+        return new Response(visionProblem, { status: 500 });
       }
 
       try {
@@ -1258,8 +1309,9 @@ const server = Bun.serve({
         const keyName = IS_OPENROUTER ? "OPENROUTER_API_KEY" : "OPENAI_API_KEY";
         return new Response(`${keyName} not set`, { status: 500 });
       }
-      if (IS_MASWERK && !CFG.visionApiKey) {
-        return new Response("DEEPSEEK_API_KEY not set", { status: 500 });
+      const visionProblem = visionKeyProblem(requestedDescribeModel);
+      if (visionProblem) {
+        return new Response(visionProblem, { status: 500 });
       }
 
       const translatePrompt = `Translate the following text to ${targetLang}. IMPORTANT: Never translate anything that is inside double quotes ". The content in quotes "" must stay exactly as written. Return ONLY the translated text, no commentary, no markdown formatting.
@@ -1268,11 +1320,12 @@ Text to translate:
 ${text}`;
 
       try {
-        const res = await fetch(`${visionBaseUrl()}/chat/completions`, {
+        const translateEndpoint = describeEndpoint(requestedDescribeModel);
+        const res = await fetch(`${translateEndpoint.baseUrl}/chat/completions`, {
           method: "POST",
-          headers: makeVisionHeaders({ "Content-Type": "application/json" }),
+          headers: describeHeadersFor(translateEndpoint.apiKey, { "Content-Type": "application/json" }),
           body: JSON.stringify({
-            model: requestedDescribeModel,
+            model: translateEndpoint.model,
             messages: [{ role: "user", content: translatePrompt }],
             max_tokens: 2000,
           }),
@@ -1301,7 +1354,7 @@ ${text}`;
 
     // GET /describe-models — models offered in the describe/translate combobox
     if (url.pathname === "/describe-models" && req.method === "GET") {
-      return new Response(JSON.stringify(describeModels()), {
+      return new Response(JSON.stringify(publicDescribeModels()), {
         headers: { "Content-Type": "application/json" },
       });
     }
