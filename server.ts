@@ -1068,6 +1068,14 @@ const HTML = `<!DOCTYPE html>
       addFiles(e.dataTransfer.files);
     }
   });
+  // Third way besides drop and the file picker: paste an image from the clipboard (Ctrl+V) - works where a sandboxed browser refuses OS drag&drop.
+  document.addEventListener('paste', function(e) {
+    var pasted = e.clipboardData && e.clipboardData.files;
+    if (pasted && pasted.length) {
+      e.preventDefault();
+      addFiles(pasted);
+    }
+  });
   filePicker.addEventListener('change', function() {
     if (filePicker.files.length) addFiles(filePicker.files);
     filePicker.value = '';
