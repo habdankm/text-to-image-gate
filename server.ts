@@ -69,6 +69,7 @@ type DescribeModelOption = {
   baseUrl?: string;
   apiKey?: string;
   model?: string;
+  provider?: string;
 };
 
 type ImageModelConfig = {
@@ -76,6 +77,7 @@ type ImageModelConfig = {
   label: string;     // display label in combobox
   model: string;     // actual model name for the API
   apiType: "openai-images" | "openrouter-chat" | "maswerk-images";
+  provider?: "openai" | "openrouter" | "maswerk";  // which provider serves this model (all providers are in one combobox)
   modalities?: string[];  // only for openrouter-chat: ["image","text"] or ["image"]
   imageConfig?: Record<string, any>;  // extra body fields for specific models (e.g. riverflow font_inputs)
   sizes?: string[];  // available sizes like "1:1-512x512", "16:9-1792x1024"
@@ -84,81 +86,102 @@ type ImageModelConfig = {
   defaultQuality?: string;  // default quality (e.g. "low")
 };
 
-function getConfig(): ProviderConfig {
-  if (IS_MASWERK) {
-    // A model tier of maswerk on this machine (or reached over SSH): it speaks the OpenAI shapes on /v1 and needs no key.
-    // Image generation -> maswerk; image descriptions/translation -> DeepSeek (deepseek-flash accepts image_url blocks).
-    const dv = process.env.DEEPSEEK_VISION_MODEL || "deepseek-flash";
-    const deepseekBase = process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1";
-    const deepseekKey = process.env.DEEPSEEK_API_KEY || "";
-    const qwen4Base = process.env.QWEN4_BASE_URL || "http://127.0.0.1:8010/v1";
-    const qwen4Model = process.env.QWEN4_MODEL || "qwen4-35b-abliterated";
-    return {
-      apiKey: process.env.MASWERK_API_KEY || "",
-      baseUrl: process.env.MASWERK_BASE_URL || "http://127.0.0.1:5054/v1",
-      describeModel: dv,
-      visionBaseUrl: deepseekBase,
-      visionApiKey: deepseekKey,
-      visionModel: dv,
-      describeModels: [
-        { id: qwen4Model, label: "Qwen4 35B (" + qwen4Model + ")", baseUrl: qwen4Base, apiKey: process.env.QWEN4_API_KEY || "", model: qwen4Model },
-        { id: dv, label: "DeepSeek vision (" + dv + ")", baseUrl: deepseekBase, apiKey: deepseekKey, model: dv },
-      ],
-      defaultImageModel: envDefault("maswerk", "IMAGE_MODEL"),
-      defaultDescribeModel: envDefault("maswerk", "DESCRIBE_MODEL"),
-      title: "Image Generator (maswerk)",
-      availableModels: [
-        { id: "qwen-image-2.1", label: "Qwen Image 2.1 (maswerk)", model: "qwen-image-2.1", apiType: "maswerk-images",
-          // Qwen-Image-2.1: small working sizes first (all multiples of 32; 512² works - measured), then the 1024 tier, then the model card's full
-          // "Supported Aspect Ratios" (2048², 2400×1792, ...).
-          sizes: [
-            "1:1-512x512", "4:3-512x384", "3:4-384x512", "3:2-576x384", "2:3-384x576", "16:9-512x288", "9:16-288x512",
-            "1:1-768x768", "4:3-768x576", "3:4-576x768", "3:2-768x512", "2:3-512x768", "16:9-768x432", "9:16-432x768",
-            "1:1-1024x1024", "4:3-1024x768", "3:4-768x1024", "3:2-1024x672", "2:3-672x1024", "16:9-1024x576", "9:16-576x1024",
-            "1:1-1536x1536", "4:3-1536x1152", "3:4-1152x1536", "3:2-1536x1024", "2:3-1024x1536", "16:9-1536x864", "9:16-864x1536",
-            "1:1-2048x2048", "4:3-2400x1792", "3:4-1792x2400", "3:2-2528x1696", "2:3-1696x2528", "16:9-2752x1536", "9:16-1536x2752",
-          ],
-          defaultSize: "1:1-1024x1024", qualities: ["low"], defaultQuality: "low" },
-      ],
-    };
-  }
-  if (IS_OPENROUTER) {
-    return {
+// EVERY configured provider contributes its models to ONE combobox; AI_PROVIDER / DEFAULT_* only choose the preselected item.
+type ProviderConnection = { name: string; apiKey: string; baseUrl: string; title: string; openrouter: boolean };
+
+function connections(): Record<string, ProviderConnection> {
+  return {
+    openai: {
+      name: "openai",
+      apiKey: process.env.OPENAI_API_KEY || "",
+      baseUrl: "https://api.openai.com/v1",
+      title: "Image Generator",
+      openrouter: false,
+    },
+    openrouter: {
+      name: "openrouter",
       apiKey: process.env.OPENROUTER_API_KEY || "",
       baseUrl: process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
-      describeModel: "openai/gpt-4.1-nano",
-      describeModels: [{ id: "openai/gpt-4.1-nano", label: "GPT-4.1 nano (OpenRouter)" }],
-      defaultImageModel: envDefault("openrouter", "IMAGE_MODEL"),
-      defaultDescribeModel: envDefault("openrouter", "DESCRIBE_MODEL"),
       title: "Image Generator",
-      availableModels: [
-        { id: "gpt-image-2",      label: "GPT-5.4 Image 2",  model: "openai/gpt-5.4-image-2",       apiType: "openrouter-chat", modalities: ["image", "text"], sizes: ["1:1-1024x1024", "16:9-1536x1024", "9:16-1024x1536", "1:1-2048x2048", "16:9-2048x1152"], defaultSize: "1:1-1024x1024", qualities: ["low", "medium", "high"], defaultQuality: "low" },
-        { id: "seedream-4.5",     label: "Seedream 4.5",  model: "bytedance-seed/seedream-4.5",      apiType: "openrouter-chat", modalities: ["image"], sizes: ["1:1-512x512", "1:1-1024x1024"], defaultSize: "1:1-512x512", qualities: ["low", "medium", "high"], defaultQuality: "low" },
-        { id: "gemini-3-pro-image", label: "Nano Banana Pro",  model: "google/gemini-3-pro-image-preview", apiType: "openrouter-chat", modalities: ["image", "text"], sizes: ["1:1-1024x1024", "16:9-1536x1024", "9:16-1024x1536", "1:1-2048x2048", "16:9-2048x1152"], defaultSize: "1:1-1024x1024", qualities: ["low", "medium", "high"], defaultQuality: "low" },
-        { id: "recraft-v4.1-pro",     label: "Recraft v4.1 Pro",  model: "recraft/recraft-v4.1-pro",      apiType: "openrouter-chat", modalities: ["image"], sizes: ["1:1-512x512", "1:1-1024x1024"], defaultSize: "1:1-512x512", qualities: ["low", "medium", "high"], defaultQuality: "low" },
-        { id: "flux-2-max",     label: "Flux 2 Max",  model: "black-forest-labs/flux.2-max",      apiType: "openrouter-chat", modalities: ["image"], sizes: ["1:1-512x512", "1:1-1024x1024"], defaultSize: "1:1-512x512", qualities: ["low", "medium", "high"], defaultQuality: "low" },
-        { id: "riverflow-v2-pro",     label: "Riverflow v2 Pro",  model: "sourceful/riverflow-v2-pro",      apiType: "openrouter-chat", modalities: ["image"], sizes: ["1:1-512x512", "1:1-1024x1024"], defaultSize: "1:1-512x512", qualities: ["low", "medium", "high"], defaultQuality: "low" },
-        { id: "grok-imagine",     label: "Grok Imagine",  model: "x-ai/grok-imagine-image-quality",      apiType: "openrouter-chat", modalities: ["image"], sizes: ["1:1-512x512", "1:1-1024x1024"], defaultSize: "1:1-512x512", qualities: ["low", "medium", "high"], defaultQuality: "low" },
+      openrouter: true,
+    },
+    maswerk: {
+      name: "maswerk",
+      apiKey: process.env.MASWERK_API_KEY || "",
+      baseUrl: process.env.MASWERK_BASE_URL || "http://127.0.0.1:5054/v1",
+      title: "Image Generator (maswerk)",
+      openrouter: false,
+    },
+  };
+}
+
+const CONNS = connections();
+function connectionFor(provider?: string): ProviderConnection {
+  return CONNS[provider || "openai"] || CONNS.openai;
+}
+function missingKey(provider?: string): string | null {
+  const name = provider || "openai";
+  if (name === "openai" && !CONNS.openai.apiKey) return "OPENAI_API_KEY not set";
+  if (name === "openrouter" && !CONNS.openrouter.apiKey) return "OPENROUTER_API_KEY not set";
+  return null;
+}
+
+function getConfig(): ProviderConfig {
+  const openaiModels: ImageModelConfig[] = [
+    { id: "gpt-image-2", label: "GPT-5.4 Image 2 (OpenAI)", model: "gpt-image-2", apiType: "openai-images", provider: "openai", sizes: ["1:1-1024x1024", "16:9-1536x1024", "9:16-1024x1536", "1:1-2048x2048", "16:9-2048x1152"], defaultSize: "1:1-1024x1024", qualities: ["low", "medium", "high"], defaultQuality: "low" },
+  ];
+  const openrouterModels: ImageModelConfig[] = [
+    { id: "or-gpt-image-2",   label: "GPT-5.4 Image 2 (OpenRouter)", model: "openai/gpt-5.4-image-2", apiType: "openrouter-chat", provider: "openrouter", modalities: ["image", "text"], sizes: ["1:1-1024x1024", "16:9-1536x1024", "9:16-1024x1536", "1:1-2048x2048", "16:9-2048x1152"], defaultSize: "1:1-1024x1024", qualities: ["low", "medium", "high"], defaultQuality: "low" },
+    { id: "seedream-4.5",     label: "Seedream 4.5 (OpenRouter)", model: "bytedance-seed/seedream-4.5", apiType: "openrouter-chat", provider: "openrouter", modalities: ["image"], sizes: ["1:1-512x512", "1:1-1024x1024"], defaultSize: "1:1-512x512", qualities: ["low", "medium", "high"], defaultQuality: "low" },
+    { id: "gemini-3-pro-image", label: "Nano Banana Pro (OpenRouter)", model: "google/gemini-3-pro-image-preview", apiType: "openrouter-chat", provider: "openrouter", modalities: ["image", "text"], sizes: ["1:1-1024x1024", "16:9-1536x1024", "9:16-1024x1536", "1:1-2048x2048", "16:9-2048x1152"], defaultSize: "1:1-1024x1024", qualities: ["low", "medium", "high"], defaultQuality: "low" },
+    { id: "recraft-v4.1-pro", label: "Recraft v4.1 Pro (OpenRouter)", model: "recraft/recraft-v4.1-pro", apiType: "openrouter-chat", provider: "openrouter", modalities: ["image"], sizes: ["1:1-512x512", "1:1-1024x1024"], defaultSize: "1:1-512x512", qualities: ["low", "medium", "high"], defaultQuality: "low" },
+    { id: "flux-2-max",       label: "Flux 2 Max (OpenRouter)", model: "black-forest-labs/flux.2-max", apiType: "openrouter-chat", provider: "openrouter", modalities: ["image"], sizes: ["1:1-512x512", "1:1-1024x1024"], defaultSize: "1:1-512x512", qualities: ["low", "medium", "high"], defaultQuality: "low" },
+    { id: "riverflow-v2-pro", label: "Riverflow v2 Pro (OpenRouter)", model: "sourceful/riverflow-v2-pro", apiType: "openrouter-chat", provider: "openrouter", modalities: ["image"], sizes: ["1:1-512x512", "1:1-1024x1024"], defaultSize: "1:1-512x512", qualities: ["low", "medium", "high"], defaultQuality: "low" },
+    { id: "grok-imagine",     label: "Grok Imagine (OpenRouter)", model: "x-ai/grok-imagine-image-quality", apiType: "openrouter-chat", provider: "openrouter", modalities: ["image"], sizes: ["1:1-512x512", "1:1-1024x1024"], defaultSize: "1:1-512x512", qualities: ["low", "medium", "high"], defaultQuality: "low" },
+  ];
+  const maswerkModels: ImageModelConfig[] = [
+    { id: "qwen-image-2.1", label: "Qwen Image 2.1 (maswerk)", model: "qwen-image-2.1", apiType: "maswerk-images", provider: "maswerk",
+      // Qwen-Image-2.1: small working sizes first (all multiples of 32; 512² works - measured), then 768/1024/1536 tiers, then the model card's ratios.
+      sizes: [
+        "1:1-512x512", "4:3-512x384", "3:4-384x512", "3:2-576x384", "2:3-384x576", "16:9-512x288", "9:16-288x512",
+        "1:1-768x768", "4:3-768x576", "3:4-576x768", "3:2-768x512", "2:3-512x768", "16:9-768x432", "9:16-432x768",
+        "1:1-1024x1024", "4:3-1024x768", "3:4-768x1024", "3:2-1024x672", "2:3-672x1024", "16:9-1024x576", "9:16-576x1024",
+        "1:1-1536x1536", "4:3-1536x1152", "3:4-1152x1536", "3:2-1536x1024", "2:3-1024x1536", "16:9-1536x864", "9:16-864x1536",
+        "1:1-2048x2048", "4:3-2400x1792", "3:4-1792x2400", "3:2-2528x1696", "2:3-1696x2528", "16:9-2752x1536", "9:16-1536x2752",
       ],
-    };
-  }
+      defaultSize: "1:1-1024x1024", qualities: ["low"], defaultQuality: "low" },
+  ];
+  const dv = process.env.DEEPSEEK_VISION_MODEL || "deepseek-flash";
+  const deepseekBase = process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1";
+  const deepseekKey = process.env.DEEPSEEK_API_KEY || "";
+  const qwen4Base = process.env.QWEN4_BASE_URL || "http://127.0.0.1:8010/v1";
+  const qwen4Model = process.env.QWEN4_MODEL || "qwen4-35b-abliterated";
   return {
-    apiKey: process.env.OPENAI_API_KEY || "",
-    baseUrl: "https://api.openai.com/v1",
-    describeModel: "gpt-4.1-nano",
-    describeModels: [{ id: "gpt-4.1-nano", label: "GPT-4.1 nano" }],
-    defaultImageModel: envDefault("openai", "IMAGE_MODEL"),
-    defaultDescribeModel: envDefault("openai", "DESCRIBE_MODEL"),
-    title: "Image Generator",
-    availableModels: [
-      { id: "gpt-image-2", label: "GPT-5.4 Image 2", model: "gpt-image-2", apiType: "openai-images", sizes: ["1:1-1024x1024", "16:9-1536x1024", "9:16-1024x1536", "1:1-2048x2048", "16:9-2048x1152"], defaultSize: "1:1-1024x1024", qualities: ["low", "medium", "high"], defaultQuality: "low" },
+    apiKey: connectionFor(PROVIDER).apiKey,
+    baseUrl: connectionFor(PROVIDER).baseUrl,
+    describeModel: dv,
+    visionBaseUrl: deepseekBase,
+    visionApiKey: deepseekKey,
+    visionModel: dv,
+    describeModels: [
+      { id: qwen4Model, label: "Qwen4 35B (" + qwen4Model + ")", baseUrl: qwen4Base, apiKey: process.env.QWEN4_API_KEY || "", model: qwen4Model, provider: "maswerk" },
+      { id: dv, label: "DeepSeek vision (" + dv + ")", baseUrl: deepseekBase, apiKey: deepseekKey, model: dv, provider: "maswerk" },
+      { id: "gpt-4.1-nano", label: "GPT-4.1 nano (OpenAI)", baseUrl: CONNS.openai.baseUrl, apiKey: CONNS.openai.apiKey, model: "gpt-4.1-nano", provider: "openai" },
+      { id: "openai/gpt-4.1-nano", label: "GPT-4.1 nano (OpenRouter)", baseUrl: CONNS.openrouter.baseUrl, apiKey: CONNS.openrouter.apiKey, model: "openai/gpt-4.1-nano", provider: "openrouter" },
     ],
+    defaultImageModel: envDefault(PROVIDER, "IMAGE_MODEL"),
+    defaultDescribeModel: envDefault(PROVIDER, "DESCRIBE_MODEL"),
+    title: "Image Generator",
+    // maswerk first, then OpenAI, then OpenRouter; the default is still AI_PROVIDER's model (or DEFAULT_IMAGE_MODEL)
+    availableModels: [...maswerkModels, ...openaiModels, ...openrouterModels],
   };
 }
 
 const CFG = getConfig();
 
-// Resolve a model config by id (fallback to first available)
+// Preselected image model: DEFAULT_IMAGE_MODEL (or provider-scoped), else the active provider's first model, else the catalogue's first.
+const PROVIDER_DEFAULT_IMAGE: Record<string, string> = { maswerk: "qwen-image-2.1", openai: "gpt-image-2", openrouter: "or-gpt-image-2" };
+
 function resolveModel(modelId: string | null): ImageModelConfig {
   if (modelId) {
     const found = CFG.availableModels.find(m => m.id === modelId);
@@ -166,6 +189,11 @@ function resolveModel(modelId: string | null): ImageModelConfig {
   }
   if (CFG.defaultImageModel) {
     const preferred = CFG.availableModels.find(m => m.id === CFG.defaultImageModel);
+    if (preferred) return preferred;
+  }
+  const providerDefault = PROVIDER_DEFAULT_IMAGE[PROVIDER];
+  if (providerDefault) {
+    const preferred = CFG.availableModels.find(m => m.id === providerDefault);
     if (preferred) return preferred;
   }
   return CFG.availableModels[0];
@@ -181,18 +209,21 @@ function defaultDescribeModelId(): string {
     const found = describeModels().find((m) => m.id === wanted);
     if (found) return found.id;
   }
+  const byProvider = describeModels().find((m) => m.provider === PROVIDER);
+  if (byProvider) return byProvider.id;
   return describeModels()[0].id;
 }
 
 // ----- Helpers -----
-function makeHeaders(extra: Record<string, string> = {}): Record<string, string> {
+function makeHeaders(extra: Record<string, string> = {}, provider?: string): Record<string, string> {
+  const conn = connectionFor(provider);
   const headers: Record<string, string> = { ...extra };
-  if (CFG.apiKey) {
-    headers.Authorization = `Bearer ${CFG.apiKey}`;
+  if (conn.apiKey) {
+    headers.Authorization = `Bearer ${conn.apiKey}`;
   }
-  if (IS_OPENROUTER) {
+  if (conn.openrouter) {
     headers["HTTP-Referer"] = "http://localhost:3000";
-    headers["X-Title"] = CFG.title;
+    headers["X-Title"] = conn.title;
   }
   return headers;
 }
@@ -235,6 +266,8 @@ function resolveDescribeModel(raw: any): DescribeModelOption | null {
       const preferred = describeModels().find((m) => m.id === wanted);
       if (preferred) return preferred;
     }
+    const byProvider = describeModels().find((m) => m.provider === PROVIDER);
+    if (byProvider) return byProvider;
     return describeModels()[0];
   }
   const wanted = String(raw).trim();
@@ -261,8 +294,10 @@ function describeHeadersFor(apiKey: string, extra: Record<string, string> = {}):
 
 function visionKeyProblem(option: DescribeModelOption): string | null {
   const ep = describeEndpoint(option);
-  if (IS_MASWERK && !ep.apiKey && /deepseek/i.test(ep.baseUrl)) {
-    return "DEEPSEEK_API_KEY not set";
+  if (!ep.apiKey) {
+    if (/api\.openai\.com/.test(ep.baseUrl)) return "OPENAI_API_KEY not set";
+    if (/openrouter\.ai/.test(ep.baseUrl)) return "OPENROUTER_API_KEY not set";
+    if (/deepseek\.com/.test(ep.baseUrl)) return "DEEPSEEK_API_KEY not set";
   }
   return null;
 }
@@ -326,13 +361,13 @@ async function generateImage(
   quality: string = "low"
 ): Promise<string> {
   if (modelConfig.apiType === "openai-images") {
-    return generateImageOpenAI(prompt, images, modelConfig.model, size, quality);
+    return generateImageOpenAI(prompt, images, modelConfig.model, size, quality, modelConfig.provider || "openai");
   }
   if (modelConfig.apiType === "maswerk-images") {
-    return generateImageMaswerk(prompt, images, modelConfig.model, size);
+    return generateImageMaswerk(prompt, images, modelConfig.model, size, modelConfig.provider || "maswerk");
   }
   // openrouter-chat
-  return generateImageOpenRouter(prompt, images, modelConfig.model, modelConfig.modalities, modelConfig.imageConfig, size, quality);
+  return generateImageOpenRouter(prompt, images, modelConfig.model, modelConfig.modalities, modelConfig.imageConfig, size, quality, modelConfig.provider || "openrouter");
 }
 
 async function generateImageOpenAI(
@@ -340,17 +375,19 @@ async function generateImageOpenAI(
   images: File[],
   model: string,
   size: string = "512x512",
-  quality: string = "low"
+  quality: string = "low",
+  provider: string = "openai"
 ): Promise<string> {
+  const conn = connectionFor(provider);
   let openaiRes: Response;
 
   // Extract WIDTHxHEIGHT from labels like "1:1-1024x1024"
   const dims = size.includes("-") ? size.split("-").pop() || size : size;
 
   if (images.length === 0) {
-    openaiRes = await fetch(`https://api.openai.com/v1/images/generations`, {
+    openaiRes = await fetch(`${conn.baseUrl}/images/generations`, {
       method: "POST",
-      headers: makeHeaders({ "Content-Type": "application/json" }),
+      headers: makeHeaders({ "Content-Type": "application/json" }, provider),
       body: JSON.stringify({
         model,
         prompt,
@@ -365,9 +402,9 @@ async function generateImageOpenAI(
     form.append("prompt", prompt);
     form.append("model", model);
 
-    openaiRes = await fetch(`https://api.openai.com/v1/images/edits`, {
+    openaiRes = await fetch(`${conn.baseUrl}/images/edits`, {
       method: "POST",
-      headers: makeHeaders({ Accept: "application/json" }),
+      headers: makeHeaders({ Accept: "application/json" }, provider),
       body: form,
     });
   }
@@ -391,8 +428,10 @@ async function generateImageMaswerk(
   prompt: string,
   images: File[],
   model: string,
-  size: string = "1024x1024"
+  size: string = "1024x1024",
+  provider: string = "maswerk"
 ): Promise<string> {
+  const conn = connectionFor(provider);
   // Extract WIDTHxHEIGHT from labels like "1:1-1024x1024"
   const dims = size.includes("-") ? size.split("-").pop() || size : size;
 
@@ -416,9 +455,9 @@ async function generateImageMaswerk(
     endpoint = "/images/edits";
   }
 
-  const res = await fetch(`${CFG.baseUrl}${endpoint}`, {
+  const res = await fetch(`${conn.baseUrl}${endpoint}`, {
     method: "POST",
-    headers: makeHeaders({ "Content-Type": "application/json" }),
+    headers: makeHeaders({ "Content-Type": "application/json" }, provider),
     body: JSON.stringify(payload),
     // A big edit on the model tier may take many minutes (2048² edit measured 314 s on cristal); wait up to 45 minutes instead of Bun's 300 s default.
     signal: AbortSignal.timeout(45 * 60 * 1000),
@@ -444,8 +483,10 @@ async function generateImageOpenRouter(
   modalities?: string[],
   imageConfig?: Record<string, any>,
   size: string = "512x512",
-  quality: string = "low"
+  quality: string = "low",
+  provider: string = "openrouter"
 ): Promise<string> {
+  const conn = connectionFor(provider);
   const messages: any[] = [];
 
   if (images.length > 0) {
@@ -485,9 +526,9 @@ async function generateImageOpenRouter(
     body.image_config = imageConfig;
   }
 
-  const res = await fetch(`${CFG.baseUrl}/chat/completions`, {
+  const res = await fetch(`${conn.baseUrl}/chat/completions`, {
     method: "POST",
-    headers: makeHeaders({ "Content-Type": "application/json" }),
+    headers: makeHeaders({ "Content-Type": "application/json" }, provider),
     body: JSON.stringify(body),
   });
 
@@ -1381,10 +1422,6 @@ const server = Bun.serve({
         return new Response("Unknown describe model; available: " + describeModels().map((m) => m.id).join(", "), { status: 400 });
       }
 
-      if (!CFG.apiKey && !IS_MASWERK) {
-        const keyName = IS_OPENROUTER ? "OPENROUTER_API_KEY" : "OPENAI_API_KEY";
-        return new Response(`${keyName} not set`, { status: 500 });
-      }
       const visionProblem = visionKeyProblem(requestedDescribeModel);
       if (visionProblem) {
         return new Response(visionProblem, { status: 500 });
@@ -1417,10 +1454,6 @@ const server = Bun.serve({
         return new Response(JSON.stringify({ error: "Unknown describe model; available: " + describeModels().map((m) => m.id).join(", ") }), { status: 400, headers: { "Content-Type": "application/json" } });
       }
 
-      if (!CFG.apiKey && !IS_MASWERK) {
-        const keyName = IS_OPENROUTER ? "OPENROUTER_API_KEY" : "OPENAI_API_KEY";
-        return new Response(`${keyName} not set`, { status: 500 });
-      }
       const visionProblem = visionKeyProblem(requestedDescribeModel);
       if (visionProblem) {
         return new Response(visionProblem, { status: 500 });
@@ -1496,12 +1529,11 @@ ${text}`;
         (v) => v instanceof File
       ) as File[];
 
-      if (!CFG.apiKey && !IS_MASWERK) {
-        const keyName = IS_OPENROUTER ? "OPENROUTER_API_KEY" : "OPENAI_API_KEY";
-        return new Response(`${keyName} not set`, { status: 500 });
-      }
-
       const modelConfig = resolveModel(modelId);
+      const keyProblem = missingKey(modelConfig.provider);
+      if (keyProblem) {
+        return new Response(keyProblem, { status: 500 });
+      }
 
       try {
         const imageDataUri = await generateImage(prompt, imageFiles, modelConfig, sizeField, qualityField);
@@ -1520,5 +1552,5 @@ ${text}`;
 });
 
 console.log(`Server running at http://localhost:${server.port}`);
-console.log(`Provider: ${PROVIDER} (model: ${CFG.availableModels[0].model}, describe: ${CFG.describeModel})`);
-logLine("start", "provider=" + PROVIDER + " port=" + server.port + " models=" + CFG.availableModels.map((m) => m.id).join(",") + " describeModels=" + describeModels().map((m) => m.id).join(","));
+console.log(`Provider default: ${PROVIDER} (image: ${defaultImageModelId()}, describe: ${defaultDescribeModelId()}); models: ${CFG.availableModels.length}, describe models: ${describeModels().length}`);
+logLine("start", "provider=" + PROVIDER + " port=" + server.port + " defaultImage=" + defaultImageModelId() + " defaultDescribe=" + defaultDescribeModelId() + " models=" + CFG.availableModels.map((m) => m.id).join(",") + " describeModels=" + describeModels().map((m) => m.id).join(","));

@@ -33,7 +33,7 @@ bun install
 
 | Variable | Default | Description |
 |---|---|---|
-| `AI_PROVIDER` | `openai` | Provider: `openai`, `openrouter` or `maswerk` |
+| `AI_PROVIDER` | `openai` | Which provider's model is **preselected** (`openai`, `openrouter`, `maswerk`); every configured provider's models are always in the combobox |
 | `OPENAI_API_KEY` | — | Required when using OpenAI |
 | `OPENROUTER_API_KEY` | — | Required when using OpenRouter |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | Custom base URL (optional) |
@@ -179,7 +179,7 @@ Content inside double quotes `"..."` is never translated. Returns `{ "translated
 
 ## Models
 
-The provider (`AI_PROVIDER`, or `server.json`) decides which model list exists. Both comboboxes — **Image model** and **Describe model** — list every model of that provider; `DEFAULT_IMAGE_MODEL` / `DEFAULT_DESCRIBE_MODEL` (or the provider-scoped names) only choose which one is preselected at startup (`GET /defaults`).
+All configured providers contribute to the same two comboboxes — **Image model** (9 models) and **Describe model** (4 models). `AI_PROVIDER` (or `server.json`) only chooses which provider's model is preselected; `DEFAULT_IMAGE_MODEL` / `DEFAULT_DESCRIBE_MODEL` (or provider-scoped names) override that default (`GET /defaults`). A model whose provider has no API key configured is still listed; selecting it answers `500 …_API_KEY not set`.
 
 ### maswerk (`AI_PROVIDER=maswerk`)
 
@@ -210,7 +210,7 @@ Describe model: `gpt-4.1-nano` (`DEFAULT_DESCRIBE_MODEL`). Endpoint: `https://ap
 
 | id | label | model |
 |---|---|---|
-| `gpt-image-2` | GPT-5.4 Image 2 | `openai/gpt-5.4-image-2` |
+| `or-gpt-image-2` | GPT-5.4 Image 2 (OpenRouter) | `openai/gpt-5.4-image-2` |
 | `seedream-4.5` | Seedream 4.5 | `bytedance-seed/seedream-4.5` |
 | `gemini-3-pro-image` | Nano Banana Pro | `google/gemini-3-pro-image-preview` |
 | `recraft-v4.1-pro` | Recraft v4.1 Pro | `recraft/recraft-v4.1-pro` |
