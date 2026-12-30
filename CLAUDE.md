@@ -37,9 +37,10 @@ All API logic lives in `server.ts` — no separate files or configs needed.
 ## Endpoints
 
 - `GET /models` — returns all model configs (source of truth): sizes, qualities, defaults
+- `GET /describe-models` — models for the describe/translate combobox (id + label; the UI has two comboboxes: image model and describe model)
 - `POST /generate` — multipart/form-data: images[], prompt, model, size, quality — returns `{ image: "data:image/...;base64,..." }`
-- `POST /describe` — multipart/form-data: image, language — returns `{ name, description }`
-- `POST /translate` — JSON: text, language — returns `{ translated }`. Text in double quotes `"..."` is never translated.
+- `POST /describe` — multipart/form-data: image, language, optional model — returns `{ name, description }`
+- `POST /translate` — JSON: text, language, optional model — returns `{ translated }`. Text in double quotes `"..."` is never translated.
 
 ## Architecture: Model Configs
 

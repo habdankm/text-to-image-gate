@@ -32,6 +32,7 @@ type ProviderConfig = {
   visionBaseUrl?: string;
   visionApiKey?: string;
   visionModel?: string;
+  describeModels?: { id: string; label: string }[];  // choices for the describe/translate model combobox
   title: string;
   availableModels: ImageModelConfig[];
 };
@@ -53,13 +54,15 @@ function getConfig(): ProviderConfig {
   if (IS_MASWERK) {
     // A model tier of maswerk on this machine (or reached over SSH): it speaks the OpenAI shapes on /v1 and needs no key.
     // Image generation -> maswerk; image descriptions/translation -> DeepSeek (deepseek-flash accepts image_url blocks).
+    const dv = process.env.DEEPSEEK_VISION_MODEL || "deepseek-flash";
     return {
       apiKey: process.env.MASWERK_API_KEY || "",
       baseUrl: process.env.MASWERK_BASE_URL || "http://127.0.0.1:5054/v1",
-      describeModel: process.env.DEEPSEEK_VISION_MODEL || "deepseek-flash",
+      describeModel: dv,
       visionBaseUrl: process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1",
       visionApiKey: process.env.DEEPSEEK_API_KEY || "",
-      visionModel: process.env.DEEPSEEK_VISION_MODEL || "deepseek-flash",
+      visionModel: dv,
+      describeModels: [{ id: dv, label: "DeepSeek vision (" + dv + ")" }],
       title: "Image Generator (maswerk)",
       availableModels: [
         { id: "qwen-image-2.1", label: "Qwen Image 2.1 (maswerk)", model: "qwen-image-2.1", apiType: "maswerk-images",
@@ -73,6 +76,7 @@ function getConfig(): ProviderConfig {
       apiKey: process.env.OPENROUTER_API_KEY || "",
       baseUrl: process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1",
       describeModel: "openai/gpt-4.1-nano",
+      describeModels: [{ id: "openai/gpt-4.1-nano", label: "GPT-4.1 nano (OpenRouter)" }],
       title: "Image Generator",
       availableModels: [
         { id: "gpt-image-2",      label: "GPT-5.4 Image 2",  model: "openai/gpt-5.4-image-2",       apiType: "openrouter-chat", modalities: ["image", "text"], sizes: ["1:1-1024x1024", "16:9-1536x1024", "9:16-1024x1536", "1:1-2048x2048", "16:9-2048x1152"], defaultSize: "1:1-1024x1024", qualities: ["low", "medium", "high"], defaultQuality: "low" },
@@ -89,6 +93,7 @@ function getConfig(): ProviderConfig {
     apiKey: process.env.OPENAI_API_KEY || "",
     baseUrl: "https://api.openai.com/v1",
     describeModel: "gpt-4.1-nano",
+    describeModels: [{ id: "gpt-4.1-nano", label: "GPT-4.1 nano" }],
     title: "Image Generator",
     availableModels: [
       { id: "gpt-image-2", label: "GPT-5.4 Image 2", model: "gpt-image-2", apiType: "openai-images", sizes: ["1:1-1024x1024", "16:9-1536x1024", "9:16-1024x1536", "1:1-2048x2048", "16:9-2048x1152"], defaultSize: "1:1-1024x1024", qualities: ["low", "medium", "high"], defaultQuality: "low" },
@@ -138,6 +143,23 @@ function visionModel(): string {
   return CFG.visionModel || CFG.describeModel;
 }
 
+function describeModels(): { id: string; label: string }[] {
+  if (CFG.describeModels && CFG.describeModels.length > 0) {
+    return CFG.describeModels;
+  }
+  return [{ id: visionModel(), label: visionModel() }];
+}
+
+// An omitted model means the provider's default; an unknown one is null, so the route can answer 400 naming the known ids.
+function resolveDescribeModel(raw: any): string | null {
+  if (raw === undefined || raw === null || String(raw).trim() === "") {
+    return visionModel();
+  }
+  const wanted = String(raw).trim();
+  const found = describeModels().find((m) => m.id === wanted);
+  return found ? found.id : null;
+}
+
 // Convert File to base64 data URI
 async function fileToDataUri(file: File): Promise<string> {
   const buf = await file.arrayBuffer();
@@ -146,7 +168,7 @@ async function fileToDataUri(file: File): Promise<string> {
 }
 
 // ----- Provider: Describe an image (vision) -----
-async function describeImage(imageFile: File, language: string = "English"): Promise<{ name: string; description: string }> {
+async function describeImage(imageFile: File, language: string = "English", model?: string): Promise<{ name: string; description: string }> {
   const dataUri = await fileToDataUri(imageFile);
 
   const sysPrompt = `Describe this image in two short sentences in ${language}. Give it a short name (3 words) that best fits what it is. Return JSON: {"name":"...","description":"..."}`;
@@ -155,7 +177,7 @@ async function describeImage(imageFile: File, language: string = "English"): Pro
     method: "POST",
     headers: makeVisionHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
-      model: visionModel(),
+      model: model || visionModel(),
       messages: [
         {
           role: "user",
@@ -426,6 +448,7 @@ const HTML = `<!DOCTYPE html>
   }
   .header-row select:focus { border-color: #6c8cff; }
   .header-row select option { background: #1a1a24; color: #e0e0e0; }
+  .hdr-label { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; color: #9aa0b0; }
 
   /* Language input + translate */
   #langInput {
@@ -557,7 +580,8 @@ const HTML = `<!DOCTYPE html>
 
   <div class="header-row">
     <h1>Image Generator</h1>
-    <select id="modelSelect"></select>
+    <label class="hdr-label" title="Model that renders the image">Image model <select id="modelSelect"></select></label>
+    <label class="hdr-label" title="Model that describes uploaded images and translates the prompt">Describe model <select id="describeModelSelect"></select></label>
     <button id="translateBtn">Translate</button>
     <input list="langList" id="langInput" value="English" placeholder="Language...">
     <datalist id="langList">
@@ -619,6 +643,7 @@ const HTML = `<!DOCTYPE html>
   var promptInput = document.getElementById('promptInput');
   var sendBtn     = document.getElementById('sendBtn');
   var modelSelect = document.getElementById('modelSelect');
+  var describeModelSelect = document.getElementById('describeModelSelect');
   var newBtn      = document.getElementById('newBtn');
   var statusEl    = document.getElementById('status');
   var outputDiv   = document.getElementById('output');
@@ -678,6 +703,18 @@ const HTML = `<!DOCTYPE html>
   modelSelect.addEventListener('change', function() {
     populateSizesAndQualities(modelSelect.value);
   });
+
+  // Describe/translate model combobox: choices come from /describe-models (provider's vision models).
+  fetch('/describe-models').then(function(r) { return r.json(); }).then(function(list) {
+    describeModelSelect.innerHTML = '';
+    list.forEach(function(m, i) {
+      var opt = document.createElement('option');
+      opt.value = m.id;
+      opt.textContent = m.label || m.id;
+      if (i === 0) opt.selected = true;
+      describeModelSelect.appendChild(opt);
+    });
+  }).catch(function() {});
 
   function setStatus(msg, isError) {
     statusEl.textContent = msg;
@@ -812,10 +849,13 @@ const HTML = `<!DOCTYPE html>
     formData.append('image', entry.file);
     var lang = document.getElementById('langInput').value || 'English';
     formData.append('language', lang);
+    if (describeModelSelect && describeModelSelect.value) {
+      formData.append('model', describeModelSelect.value);
+    }
 
     try {
       var res = await fetch('/describe', { method: 'POST', body: formData });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      if (!res.ok) throw new Error((await res.text().catch(function() { return ''; })) || ('HTTP ' + res.status));
       var data = await res.json();
       entry.name = data.name || 'Unknown';
       entry.description = data.description || '';
@@ -823,7 +863,7 @@ const HTML = `<!DOCTYPE html>
       updateCard(entry);
     } catch (err) {
       entry.name = 'Unknown';
-      entry.description = '(failed to describe)';
+      entry.description = '(failed to describe' + (err && err.message ? ': ' + err.message : '') + ')';
       entry.status = 'failed';
       failCard(entry);
     }
@@ -942,10 +982,8 @@ const HTML = `<!DOCTYPE html>
   // Live preview update as user types
   promptInput.addEventListener('input', updatePreview);
 
-  // Language change → re-describe all files
-  langInput.addEventListener('change', function() {
-    updatePreview();
-    // Re-describe files in new language
+  // Re-describe every uploaded file (after a language or describe-model change)
+  function redescribeAll() {
     for (var i = 0; i < files.length; i++) {
       var e = files[i];
       e.name = ''; e.description = ''; e.status = 'describing';
@@ -954,7 +992,6 @@ const HTML = `<!DOCTYPE html>
         e._badge.innerHTML = '<span class=\"spinner\"></span> Describing...';
       }
     }
-    // Fire descriptions with concurrency cap of 3
     function batchDescribe(entries, limit) {
       for (var i = 0; i < entries.length; i += limit) {
         var batch = entries.slice(i, i + limit);
@@ -962,7 +999,19 @@ const HTML = `<!DOCTYPE html>
       }
     }
     batchDescribe(files, 3);
+  }
+
+  // Language change → re-describe all files
+  langInput.addEventListener('change', function() {
+    updatePreview();
+    redescribeAll();
   });
+  // Describe-model change → re-describe all files with the newly chosen model
+  if (describeModelSelect) {
+    describeModelSelect.addEventListener('change', function() {
+      redescribeAll();
+    });
+  }
 
   // Translate button
   translateBtn.addEventListener('click', async function() {
@@ -975,7 +1024,7 @@ const HTML = `<!DOCTYPE html>
       var res = await fetch('/translate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: text, language: lang }),
+        body: JSON.stringify({ text: text, language: lang, model: describeModelSelect ? describeModelSelect.value : undefined }),
       });
       if (!res.ok) { throw new Error(await res.text()); }
       var data = await res.json();
@@ -1168,6 +1217,10 @@ const server = Bun.serve({
       if (!imageFile || !(imageFile instanceof File) || !imageFile.type.startsWith("image/")) {
         return new Response("A single image file is required", { status: 400 });
       }
+      const requestedDescribeModel = resolveDescribeModel(formData.get("model")?.toString());
+      if (requestedDescribeModel === null) {
+        return new Response("Unknown describe model; available: " + describeModels().map((m) => m.id).join(", "), { status: 400 });
+      }
 
       if (!CFG.apiKey && !IS_MASWERK) {
         const keyName = IS_OPENROUTER ? "OPENROUTER_API_KEY" : "OPENAI_API_KEY";
@@ -1178,7 +1231,7 @@ const server = Bun.serve({
       }
 
       try {
-        const result = await describeImage(imageFile, language);
+        const result = await describeImage(imageFile, language, requestedDescribeModel);
         return new Response(JSON.stringify(result), {
           headers: { "Content-Type": "application/json" },
         });
@@ -1196,6 +1249,10 @@ const server = Bun.serve({
       }
       const text = body.text;
       const targetLang = body.language || "English";
+      const requestedDescribeModel = resolveDescribeModel(body.model);
+      if (requestedDescribeModel === null) {
+        return new Response(JSON.stringify({ error: "Unknown describe model; available: " + describeModels().map((m) => m.id).join(", ") }), { status: 400, headers: { "Content-Type": "application/json" } });
+      }
 
       if (!CFG.apiKey && !IS_MASWERK) {
         const keyName = IS_OPENROUTER ? "OPENROUTER_API_KEY" : "OPENAI_API_KEY";
@@ -1215,7 +1272,7 @@ ${text}`;
           method: "POST",
           headers: makeVisionHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
-            model: visionModel(),
+            model: requestedDescribeModel,
             messages: [{ role: "user", content: translatePrompt }],
             max_tokens: 2000,
           }),
@@ -1238,6 +1295,13 @@ ${text}`;
     // GET /models — return all model configs (source of truth)
     if (url.pathname === "/models" && req.method === "GET") {
       return new Response(JSON.stringify(CFG.availableModels), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    // GET /describe-models — models offered in the describe/translate combobox
+    if (url.pathname === "/describe-models" && req.method === "GET") {
+      return new Response(JSON.stringify(describeModels()), {
         headers: { "Content-Type": "application/json" },
       });
     }
