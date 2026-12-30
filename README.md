@@ -41,6 +41,8 @@ bun install
 | `DEEPSEEK_API_KEY` | — | Required by the maswerk provider for image descriptions/translations (DeepSeek vision) |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com/v1` | DeepSeek OpenAI-compatible base URL |
 | `DEEPSEEK_VISION_MODEL` | `deepseek-flash` | DeepSeek multimodal model (accepts `image_url` content blocks) |
+| `QWEN4_BASE_URL` | `http://127.0.0.1:8010/v1` | llama-server hosting Qwen4 35B (multimodal, needs `--mmproj`) — the other describe-model choice |
+| `QWEN4_MODEL` | `qwen4-35b-abliterated` | model name on that llama-server |
 | `PORT` | `3000` | Server port |
 
 ### Start the server

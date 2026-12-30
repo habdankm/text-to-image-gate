@@ -30,7 +30,7 @@ Set `AI_PROVIDER=openrouter` to use OpenRouter. Each provider has its own API ke
 |---|---|---|---|
 | openai | OPENAI_API_KEY | gpt-image-2 (sizes: 1024x1024, 1536x1024, 1024x1536, 2048x2048, 2048x1152; qualities: low/medium/high) | gpt-4.1-nano |
 | openrouter | OPENROUTER_API_KEY | 7 models (GPT-5.4 Image 2, Seedream 4.5, Nano Banana Pro, Recraft v4.1 Pro, Flux 2 Max, Riverflow v2 Pro, Grok Imagine) | openai/gpt-4.1-nano |
-| maswerk | — for images; `DEEPSEEK_API_KEY` for vision | qwen-image-2.1 via `POST {MASWERK_BASE_URL}/images/generations` (b64_json PNG; text-to-image only, size a multiple of 32) | `deepseek-flash` on `https://api.deepseek.com/v1` (DeepSeek vision; accepts `image_url` blocks) |
+| maswerk | — for images; `DEEPSEEK_API_KEY` for DeepSeek vision | qwen-image-2.1 via `POST {MASWERK_BASE_URL}/images/generations` (b64_json PNG; text-to-image only; sizes = model-card ratios 2048², 2400×1792, 1792×2400, 2528×1696, 1696×2528, 2752×1536, 1536×2752) | two choices: `deepseek-flash` (DeepSeek API) and `qwen4-35b-abliterated` (llama-server `QWEN4_BASE_URL`, default `http://127.0.0.1:8010/v1`; needs `--mmproj`) |
 
 All API logic lives in `server.ts` — no separate files or configs needed.
 
