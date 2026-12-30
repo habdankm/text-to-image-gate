@@ -23,6 +23,18 @@ if (process.env.AI_PROVIDER && process.env.AI_PROVIDER.trim() !== "") {
 const IS_OPENROUTER = PROVIDER === "openrouter";
 const IS_MASWERK = PROVIDER === "maswerk";
 
+// ----- Logging: one line per event to GATE_LOG (default gate.log beside server.ts), so a UI failure can be diagnosed after the fact -----
+const LOG_PATH = process.env.GATE_LOG || (import.meta.dir + "/gate.log");
+function logLine(kind: string, message: string) {
+  const line = new Date().toISOString() + " [" + kind + "] " + message + "\n";
+  try {
+    require("fs").appendFileSync(LOG_PATH, line);
+  } catch (_) {
+    // logging must never break a request
+  }
+  console.log(line.trimEnd());
+}
+
 type ProviderConfig = {
   apiKey: string;
   baseUrl: string;
@@ -864,8 +876,8 @@ const HTML = `<!DOCTYPE html>
 
   // Mark card as failed
   function failCard(entry) {
-    entry._nameLine.textContent = 'Unknown';
-    entry._descLine.textContent = '(failed to describe)';
+    entry._nameLine.textContent = entry.name || 'Unknown';
+    entry._descLine.textContent = entry.description || '(failed to describe)';
     entry._badge.className = 'status-badge failed';
     entry._badge.textContent = 'Failed';
     makeEditable(entry);
@@ -1282,12 +1294,15 @@ const server = Bun.serve({
       }
 
       try {
+        logLine("describe", "model=" + requestedDescribeModel.id + " language=" + language + " image=" + imageFile.name + " bytes=" + imageFile.size);
         const result = await describeImage(imageFile, language, requestedDescribeModel);
+        logLine("describe-ok", JSON.stringify(result));
         return new Response(JSON.stringify(result), {
           headers: { "Content-Type": "application/json" },
         });
       } catch (err: any) {
         console.error("Describe error:", err.message);
+        logLine("describe-error", "model=" + requestedDescribeModel.id + " " + (err.message || String(err)));
         return new Response(err.message || "Internal error", { status: 502 });
       }
     }
@@ -1320,6 +1335,7 @@ Text to translate:
 ${text}`;
 
       try {
+        logLine("translate", "model=" + requestedDescribeModel.id + " language=" + targetLang + " chars=" + text.length);
         const translateEndpoint = describeEndpoint(requestedDescribeModel);
         const res = await fetch(`${translateEndpoint.baseUrl}/chat/completions`, {
           method: "POST",
@@ -1341,6 +1357,7 @@ ${text}`;
         });
       } catch (err: any) {
         console.error("Translate error:", err.message);
+        logLine("translate-error", "model=" + requestedDescribeModel.id + " " + (err.message || String(err)));
         return new Response(err.message || "Internal error", { status: 502 });
       }
     }
@@ -1389,6 +1406,7 @@ ${text}`;
         });
       } catch (err: any) {
         console.error("Generate error:", err.message);
+        logLine("generate-error", "model=" + modelConfig.id + " " + (err.message || String(err)));
         return new Response(err.message || "Internal error", { status: 502 });
       }
     }
@@ -1399,3 +1417,4 @@ ${text}`;
 
 console.log(`Server running at http://localhost:${server.port}`);
 console.log(`Provider: ${PROVIDER} (model: ${CFG.availableModels[0].model}, describe: ${CFG.describeModel})`);
+logLine("start", "provider=" + PROVIDER + " port=" + server.port + " models=" + CFG.availableModels.map((m) => m.id).join(",") + " describeModels=" + describeModels().map((m) => m.id).join(","));
