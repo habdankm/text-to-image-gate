@@ -89,8 +89,8 @@ function getConfig(): ProviderConfig {
       visionApiKey: deepseekKey,
       visionModel: dv,
       describeModels: [
-        { id: dv, label: "DeepSeek vision (" + dv + ")", baseUrl: deepseekBase, apiKey: deepseekKey, model: dv },
         { id: qwen4Model, label: "Qwen4 35B (" + qwen4Model + ")", baseUrl: qwen4Base, apiKey: process.env.QWEN4_API_KEY || "", model: qwen4Model },
+        { id: dv, label: "DeepSeek vision (" + dv + ")", baseUrl: deepseekBase, apiKey: deepseekKey, model: dv },
       ],
       title: "Image Generator (maswerk)",
       availableModels: [
