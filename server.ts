@@ -15,6 +15,10 @@ try {
     }
   }
 } catch (_) {}
+// Bun loads .env into process.env: an explicit AI_PROVIDER in the environment wins over server.json.
+if (process.env.AI_PROVIDER && process.env.AI_PROVIDER.trim() !== "") {
+  PROVIDER = process.env.AI_PROVIDER.trim().toLowerCase();
+}
 
 const IS_OPENROUTER = PROVIDER === "openrouter";
 const IS_MASWERK = PROVIDER === "maswerk";
