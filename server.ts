@@ -27,6 +27,11 @@ type ProviderConfig = {
   apiKey: string;
   baseUrl: string;
   describeModel: string;   // for /v1/chat/completions (vision)
+  // Vision (describe/translate) may live on a DIFFERENT endpoint than image generation: maswerk has no vision model of its own,
+  // so its descriptions go to DeepSeek's multimodal deepseek-flash (OpenAI-compatible, image_url content blocks).
+  visionBaseUrl?: string;
+  visionApiKey?: string;
+  visionModel?: string;
   title: string;
   availableModels: ImageModelConfig[];
 };
@@ -47,10 +52,14 @@ type ImageModelConfig = {
 function getConfig(): ProviderConfig {
   if (IS_MASWERK) {
     // A model tier of maswerk on this machine (or reached over SSH): it speaks the OpenAI shapes on /v1 and needs no key.
+    // Image generation -> maswerk; image descriptions/translation -> DeepSeek (deepseek-flash accepts image_url blocks).
     return {
       apiKey: process.env.MASWERK_API_KEY || "",
       baseUrl: process.env.MASWERK_BASE_URL || "http://127.0.0.1:5054/v1",
-      describeModel: process.env.MASWERK_CHAT_MODEL || "qwen3-8b",
+      describeModel: process.env.DEEPSEEK_VISION_MODEL || "deepseek-flash",
+      visionBaseUrl: process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1",
+      visionApiKey: process.env.DEEPSEEK_API_KEY || "",
+      visionModel: process.env.DEEPSEEK_VISION_MODEL || "deepseek-flash",
       title: "Image Generator (maswerk)",
       availableModels: [
         { id: "qwen-image-2.1", label: "Qwen Image 2.1 (maswerk)", model: "qwen-image-2.1", apiType: "maswerk-images",
@@ -111,6 +120,24 @@ function makeHeaders(extra: Record<string, string> = {}): Record<string, string>
   return headers;
 }
 
+// Headers for the vision (describe/translate) endpoint; the provider's own endpoint when no separate vision one is configured.
+function makeVisionHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const key = CFG.visionApiKey !== undefined ? CFG.visionApiKey : CFG.apiKey;
+  const headers: Record<string, string> = { ...extra };
+  if (key) {
+    headers.Authorization = `Bearer ${key}`;
+  }
+  return headers;
+}
+
+function visionBaseUrl(): string {
+  return CFG.visionBaseUrl || CFG.baseUrl;
+}
+
+function visionModel(): string {
+  return CFG.visionModel || CFG.describeModel;
+}
+
 // Convert File to base64 data URI
 async function fileToDataUri(file: File): Promise<string> {
   const buf = await file.arrayBuffer();
@@ -124,11 +151,11 @@ async function describeImage(imageFile: File, language: string = "English"): Pro
 
   const sysPrompt = `Describe this image in two short sentences in ${language}. Give it a short name (3 words) that best fits what it is. Return JSON: {"name":"...","description":"..."}`;
 
-  const descRes = await fetch(`${CFG.baseUrl}/chat/completions`, {
+  const descRes = await fetch(`${visionBaseUrl()}/chat/completions`, {
     method: "POST",
-    headers: makeHeaders({ "Content-Type": "application/json" }),
+    headers: makeVisionHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
-      model: CFG.describeModel,
+      model: visionModel(),
       messages: [
         {
           role: "user",
@@ -1146,6 +1173,9 @@ const server = Bun.serve({
         const keyName = IS_OPENROUTER ? "OPENROUTER_API_KEY" : "OPENAI_API_KEY";
         return new Response(`${keyName} not set`, { status: 500 });
       }
+      if (IS_MASWERK && !CFG.visionApiKey) {
+        return new Response("DEEPSEEK_API_KEY not set", { status: 500 });
+      }
 
       try {
         const result = await describeImage(imageFile, language);
@@ -1171,6 +1201,9 @@ const server = Bun.serve({
         const keyName = IS_OPENROUTER ? "OPENROUTER_API_KEY" : "OPENAI_API_KEY";
         return new Response(`${keyName} not set`, { status: 500 });
       }
+      if (IS_MASWERK && !CFG.visionApiKey) {
+        return new Response("DEEPSEEK_API_KEY not set", { status: 500 });
+      }
 
       const translatePrompt = `Translate the following text to ${targetLang}. IMPORTANT: Never translate anything that is inside double quotes ". The content in quotes "" must stay exactly as written. Return ONLY the translated text, no commentary, no markdown formatting.
 
@@ -1178,11 +1211,11 @@ Text to translate:
 ${text}`;
 
       try {
-        const res = await fetch(`${CFG.baseUrl}/chat/completions`, {
+        const res = await fetch(`${visionBaseUrl()}/chat/completions`, {
           method: "POST",
-          headers: makeHeaders({ "Content-Type": "application/json" }),
+          headers: makeVisionHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
-            model: CFG.describeModel,
+            model: visionModel(),
             messages: [{ role: "user", content: translatePrompt }],
             max_tokens: 2000,
           }),
