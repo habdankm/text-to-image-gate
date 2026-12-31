@@ -189,7 +189,7 @@ Image models (rendered by the maswerk model tier, `POST {MASWERK_BASE_URL}/image
 
 | id | label | sizes | notes |
 |---|---|---|---|
-| `qwen-image-2.1` | Qwen Image 2.1 (maswerk) | 35 sizes (multiples of 32): 512/768/1024/1536 tiers + model-card ratios 2048², 2400×1792, 1792×2400, 2528×1696, 1696×2528, 2752×1536, 1536×2752; default `1:1-1024x1024` | Qwen-Image-2.1 via maswerk; text-to-image and editing with up to 10 reference images |
+| `minimax-h3-image` | MiniMax H3 Image (maswerk) | 13 sizes (multiples of 32, working range ~4–20 MP, best ~16 MP): 2048×2048 default, 2400×1792, 1792×2400, 2720×1536, 1536×2720, 2528×1696, 1696×2528, 3072×3072, 4096×3072, 3072×4096, 4096×2304, 2304×4096, 4096×4096 | MiniMax-H3-Image via maswerk (stable-diffusion.cpp, CUDA); 6 steps, CFG 1.0; text-to-image and editing with up to 16 reference images |
 
 Describe/translate models (`GET /describe-models`):
 

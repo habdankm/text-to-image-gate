@@ -153,16 +153,14 @@ function getConfig(): ProviderConfig {
     { id: "grok-imagine",     label: "Grok Imagine (OpenRouter)", model: "x-ai/grok-imagine-image-quality", apiType: "openrouter-chat", provider: "openrouter", modalities: ["image"], sizes: ["1:1-512x512", "1:1-1024x1024"], defaultSize: "1:1-512x512", qualities: ["low", "medium", "high"], defaultQuality: "low" },
   ];
   const maswerkModels: ImageModelConfig[] = [
-    { id: "qwen-image-2.1", label: "Qwen Image 2.1 (maswerk)", model: "qwen-image-2.1", apiType: "maswerk-images", provider: "maswerk",
-      // Qwen-Image-2.1: small working sizes first (all multiples of 32; 512² works - measured), then 768/1024/1536 tiers, then the model card's ratios.
+    { id: "minimax-h3-image", label: "MiniMax H3 Image (maswerk)", model: "minimax-h3-image", apiType: "maswerk-images", provider: "maswerk",
+      // MiniMax-H3-Image: working range ~4-20 MP, best ~16 MP (4096x4096); all sizes multiples of 32; 2048x2048 is the first usable canvas.
       sizes: [
-        "1:1-512x512", "4:3-512x384", "3:4-384x512", "3:2-576x384", "2:3-384x576", "16:9-512x288", "9:16-288x512",
-        "1:1-768x768", "4:3-768x576", "3:4-576x768", "3:2-768x512", "2:3-512x768", "16:9-768x432", "9:16-432x768",
-        "1:1-1024x1024", "4:3-1024x768", "3:4-768x1024", "3:2-1024x672", "2:3-672x1024", "16:9-1024x576", "9:16-576x1024",
-        "1:1-1536x1536", "4:3-1536x1152", "3:4-1152x1536", "3:2-1536x1024", "2:3-1024x1536", "16:9-1536x864", "9:16-864x1536",
-        "1:1-2048x2048", "4:3-2400x1792", "3:4-1792x2400", "3:2-2528x1696", "2:3-1696x2528", "16:9-2752x1536", "9:16-1536x2752",
+        "1:1-2048x2048", "4:3-2400x1792", "3:4-1792x2400", "16:9-2720x1536", "9:16-1536x2720", "3:2-2528x1696", "2:3-1696x2528",
+        "1:1-3072x3072", "4:3-4096x3072", "3:4-3072x4096", "16:9-4096x2304", "9:16-2304x4096",
+        "1:1-4096x4096",
       ],
-      defaultSize: "1:1-1024x1024", qualities: ["low"], defaultQuality: "low" },
+      defaultSize: "1:1-2048x2048", qualities: ["low"], defaultQuality: "low" },
   ];
   const dv = process.env.DEEPSEEK_VISION_MODEL || "deepseek-flash";
   const deepseekBase = process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1";
@@ -193,7 +191,7 @@ function getConfig(): ProviderConfig {
 const CFG = getConfig();
 
 // Preselected image model: DEFAULT_IMAGE_MODEL (or provider-scoped), else the active provider's first model, else the catalogue's first.
-const PROVIDER_DEFAULT_IMAGE: Record<string, string> = { maswerk: "qwen-image-2.1", openai: "gpt-image-2.6-sunburst", openrouter: "or-gpt-image-2" };
+const PROVIDER_DEFAULT_IMAGE: Record<string, string> = { maswerk: "minimax-h3-image", openai: "gpt-image-2.6-sunburst", openrouter: "or-gpt-image-2" };
 
 function resolveModel(modelId: string | null): ImageModelConfig {
   if (modelId) {
