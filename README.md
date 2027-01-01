@@ -189,7 +189,7 @@ Image models (rendered by the maswerk model tier, `POST {MASWERK_BASE_URL}/image
 
 | id | label | sizes | notes |
 |---|---|---|---|
-| `flux2-dev` | FLUX.2 dev (maswerk) | 18 sizes (multiples of 32, 512–2048 tier, max 4 MP = 2048×2048; default `1:1-1024x1024`) | FLUX.2 dev via maswerk (stable-diffusion.cpp, CUDA); 28 steps, CFG 1.0; text-to-image and reference-image editing |
+| `krea2-turbo` | Krea 2 Turbo (maswerk) | 18 sizes (multiples of 32, 512–2048 tier; default `1:1-1024x1024`) | Krea 2 Turbo via maswerk (stable-diffusion.cpp, CUDA); 8 steps, CFG 1.0, euler; text-to-image and reference-image editing (mmproj) |
 
 Describe/translate models (`GET /describe-models`):
 

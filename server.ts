@@ -153,8 +153,8 @@ function getConfig(): ProviderConfig {
     { id: "grok-imagine",     label: "Grok Imagine (OpenRouter)", model: "x-ai/grok-imagine-image-quality", apiType: "openrouter-chat", provider: "openrouter", modalities: ["image"], sizes: ["1:1-512x512", "1:1-1024x1024"], defaultSize: "1:1-512x512", qualities: ["low", "medium", "high"], defaultQuality: "low" },
   ];
   const maswerkModels: ImageModelConfig[] = [
-    { id: "flux2-dev", label: "FLUX.2 dev (maswerk)", model: "flux2-dev", apiType: "maswerk-images", provider: "maswerk",
-      // FLUX.2 dev: 64x64 up to 4 MP (2048x2048 max); sizes are multiples of 32; default 1024x1024.
+    { id: "krea2-turbo", label: "Krea 2 Turbo (maswerk)", model: "krea2-turbo", apiType: "maswerk-images", provider: "maswerk",
+      // Krea 2 Turbo: 8 steps, CFG 1.0, euler; sizes multiples of 32; default 1024x1024.
       sizes: [
         "1:1-512x512", "4:3-512x384", "3:4-384x512",
         "1:1-1024x1024", "4:3-1024x768", "3:4-768x1024", "16:9-1024x576", "9:16-576x1024",
@@ -192,7 +192,7 @@ function getConfig(): ProviderConfig {
 const CFG = getConfig();
 
 // Preselected image model: DEFAULT_IMAGE_MODEL (or provider-scoped), else the active provider's first model, else the catalogue's first.
-const PROVIDER_DEFAULT_IMAGE: Record<string, string> = { maswerk: "flux2-dev", openai: "gpt-image-2.6-sunburst", openrouter: "or-gpt-image-2" };
+const PROVIDER_DEFAULT_IMAGE: Record<string, string> = { maswerk: "krea2-turbo", openai: "gpt-image-2.6-sunburst", openrouter: "or-gpt-image-2" };
 
 function resolveModel(modelId: string | null): ImageModelConfig {
   if (modelId) {
